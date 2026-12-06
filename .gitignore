@@ -1,0 +1,15 @@
+.DS_Store
+/.local-signing/
+/.temp_*/
+/android-app/.gradle/
+/android-app/.idea/
+/android-app/.kotlin/
+/android-app/**/build/
+/android-app/**/local.properties
+/android-app/app/libs/
+/band-app/.temp_*/
+/band-app/.vscode/
+/band-app/build/
+/band-app/dist/
+/band-app/node_modules/
+/band-app/sign/

@@ -1,0 +1,294 @@
+<template>
+  <div class="page">
+    <div class="back" onclick="goBack">
+      <text class="back-text">返回</text>
+    </div>
+
+    <text class="name">{{name}}</text>
+    <text class="sub">{{subText}}</text>
+
+    <div class="content" if="{{hasFund}}">
+      <div class="section" if="{{quote}}">
+        <text class="section-title">{{quote.title}}</text>
+        <text class="value">{{quote.valueText}}</text>
+        <text class="change text-tone-{{quote.tone}}">{{quote.changeText}}</text>
+        <text class="section-meta">{{quote.metaText}}</text>
+        <text class="section-status" if="{{quote.statusText}}">{{quote.statusText}}</text>
+      </div>
+
+      <div class="divider" if="{{quote}}"></div>
+
+      <div class="section">
+        <text class="section-title">{{nav.title}}</text>
+        <text class="value">{{nav.valueText}}</text>
+        <text class="change text-tone-{{nav.tone}}">{{nav.changeText}}</text>
+        <text class="section-meta">{{nav.metaText}}</text>
+        <text class="section-status" if="{{nav.statusText}}">{{nav.statusText}}</text>
+      </div>
+    </div>
+
+    <div class="empty" if="{{!hasFund}}">
+      <text class="empty-text">{{emptyText}}</text>
+    </div>
+
+    <text class="footer" if="{{hasFund}}">检查 {{checkedText}} · {{modeLabel}}</text>
+  </div>
+</template>
+
+<script>
+import storage from "@system.storage"
+import router from "@system.router"
+import fundState from "../../common/fund-state.cjs"
+
+const { sanitizeFundSnapshot, createDetailView } = fundState
+const CACHE_KEY = "fund-band-snapshot-v1"
+const DETAIL_KEY = "fund-selected-code"
+
+export default {
+  private: {
+    destroyed: false,
+    hasFund: false,
+    name: "基金详情",
+    subText: "",
+    modeLabel: "",
+    quote: null,
+    nav: null,
+    checkedText: "--",
+    emptyText: "暂无数据，请返回列表重新同步"
+  },
+
+  onInit() {
+    this.load()
+  },
+
+  onShow() {
+    if (!this.hasFund) this.load()
+  },
+
+  onDestroy() {
+    this.destroyed = true
+  },
+
+  load() {
+    storage.get({
+      key: DETAIL_KEY,
+      default: "",
+      success: (code) => {
+        if (this.destroyed) return
+        if (!code) {
+          this.showEmpty("未选择基金")
+          return
+        }
+        storage.get({
+          key: CACHE_KEY,
+          default: "",
+          success: (value) => {
+            if (this.destroyed) return
+            if (!value) {
+              this.showEmpty("暂无数据")
+              return
+            }
+            try {
+              const snapshot = sanitizeFundSnapshot(JSON.parse(value))
+              const view = createDetailView(snapshot, code)
+              if (!view) {
+                this.showEmpty("该基金已从自选移除")
+                return
+              }
+              this.apply(view)
+            } catch (error) {
+              this.showEmpty("数据异常")
+            }
+          },
+          fail: () => {
+            if (!this.destroyed) this.showEmpty("缓存不可用")
+          }
+        })
+      },
+      fail: () => {
+        if (!this.destroyed) this.showEmpty("未选择基金")
+      }
+    })
+  },
+
+  apply(view) {
+    this.hasFund = true
+    this.name = view.name
+    this.subText = view.code + " · " + view.kindLabel
+    this.modeLabel = view.modeLabel
+    this.quote = view.quote
+    this.nav = view.nav
+    this.checkedText = view.checkedText
+  },
+
+  showEmpty(text) {
+    this.hasFund = false
+    this.emptyText = text
+  },
+
+  goBack() {
+    router.back()
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 212px;
+  height: 520px;
+  background-color: #0d1012;
+  position: relative;
+}
+
+.back {
+  position: absolute;
+  top: 34px;
+  left: 28px;
+  width: 64px;
+  height: 24px;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.back-text {
+  height: 24px;
+  color: #91c7f0;
+  font-size: 15px;
+  font-weight: bold;
+  line-height: 24px;
+}
+
+.name {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  width: 180px;
+  height: 28px;
+  color: #f7f8f9;
+  font-size: 20px;
+  font-weight: bold;
+  line-height: 28px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  position: absolute;
+  top: 94px;
+  left: 16px;
+  width: 180px;
+  height: 16px;
+  color: #8f9b9f;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.content {
+  position: absolute;
+  top: 118px;
+  left: 16px;
+  width: 180px;
+  flex-direction: column;
+}
+
+.section {
+  width: 180px;
+  flex-direction: column;
+}
+
+.section-title {
+  width: 180px;
+  height: 20px;
+  color: #b7c1c4;
+  font-size: 14px;
+  font-weight: bold;
+  line-height: 20px;
+}
+
+.value {
+  width: 180px;
+  height: 40px;
+  margin-top: 2px;
+  color: #f7f8f9;
+  font-size: 30px;
+  font-weight: bold;
+  line-height: 40px;
+}
+
+.change {
+  width: 180px;
+  height: 22px;
+  font-size: 15px;
+  font-weight: bold;
+  line-height: 22px;
+}
+
+.section-meta {
+  width: 180px;
+  height: 18px;
+  margin-top: 4px;
+  color: #8f9b9f;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.section-status {
+  width: 180px;
+  height: 18px;
+  margin-top: 2px;
+  color: #ffd05e;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 18px;
+}
+
+.divider {
+  width: 180px;
+  height: 1px;
+  margin-top: 14px;
+  margin-bottom: 14px;
+  background-color: #2c373c;
+}
+
+.text-tone-up {
+  color: #ff7e7e;
+}
+
+.text-tone-down {
+  color: #59ddb8;
+}
+
+.text-tone-flat {
+  color: #d7dee0;
+}
+
+.text-tone-unknown {
+  color: #8f9b9f;
+}
+
+.empty {
+  position: absolute;
+  top: 220px;
+  left: 16px;
+  width: 180px;
+}
+
+.empty-text {
+  width: 180px;
+  color: #8f9b9f;
+  font-size: 13px;
+  text-align: center;
+  lines: 3;
+}
+
+.footer {
+  position: absolute;
+  top: 448px;
+  left: 26px;
+  width: 160px;
+  height: 20px;
+  color: #8f9b9f;
+  font-size: 11px;
+  text-align: left;
+}
+</style>

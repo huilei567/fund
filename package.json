@@ -1,0 +1,14 @@
+{
+  "name": "fund-band-project",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "setup:band": "npm --prefix band-app ci",
+    "test": "npm run test:android && npm run test:band",
+    "test:android": "cd android-app && ./gradlew :app:testDebugUnitTest",
+    "test:band": "npm --prefix band-app run test:band",
+    "build": "npm run build:android && npm run build:band",
+    "build:android": "cd android-app && ./gradlew :app:assembleDebug",
+    "build:band": "npm --prefix band-app run build"
+  }
+}

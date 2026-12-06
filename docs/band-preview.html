@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>基金看板 · 手环 10 预览</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: #101316; color: #f1f4f5;
+    font: 14px/1.4 -apple-system, "PingFang SC", system-ui, sans-serif;
+    display: flex; gap: 40px; justify-content: center; align-items: flex-start;
+  }
+  .frame { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .frame > span { color: #8f9b9f; font-size: 12px; }
+  .band {
+    position: relative; width: 212px; height: 520px; background: #0d1012;
+    border-radius: 100px; border: 1px solid #354147; overflow: hidden;
+    flex: none;
+  }
+  .title {
+    position: absolute; top: 40px; left: 16px; width: 180px; height: 28px;
+    font-size: 20px; font-weight: bold; line-height: 28px; text-align: center;
+  }
+  .pill {
+    position: absolute; top: 74px; left: 47px; width: 118px; height: 28px;
+    border: 1px solid #278f76; border-radius: 14px; background: #0b2a25;
+    display: flex; justify-content: center; align-items: center; gap: 5px;
+    font-size: 14px; font-weight: bold;
+  }
+  .list { position: absolute; top: 112px; left: 16px; width: 180px; }
+  .row { position: relative; height: 62px; display: flex; align-items: center; }
+  .row-main { width: 112px; }
+  .row-name { font-size: 16px; font-weight: bold; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-meta { font-size: 11px; line-height: 16px; color: #8f9b9f; white-space: nowrap; }
+  .row-side { width: 68px; display: flex; flex-direction: column; align-items: flex-end; }
+  .row-change { font-size: 17px; font-weight: bold; line-height: 22px; }
+  .row-status { font-size: 10px; font-weight: bold; line-height: 14px; color: #ffd05e; }
+  .row-divider { position: absolute; bottom: 0; left: 0; width: 180px; height: 1px; background: #232c31; }
+  .up { color: #ff7e7e; } .down { color: #59ddb8; } .flat { color: #d7dee0; }
+  .footer {
+    position: absolute; top: 448px; left: 26px; width: 160px; height: 24px;
+    display: flex; justify-content: space-between; align-items: center;
+    color: #8f9b9f; font-size: 12px;
+  }
+  .footer b { color: #91c7f0; font-size: 13px; }
+  .back { position: absolute; top: 34px; left: 28px; width: 64px; height: 24px; color: #91c7f0; font-size: 15px; font-weight: bold; line-height: 24px; }
+  .name { position: absolute; top: 64px; left: 16px; width: 180px; font-size: 20px; font-weight: bold; line-height: 28px; }
+  .sub { position: absolute; top: 94px; left: 16px; width: 180px; color: #8f9b9f; font-size: 11px; line-height: 16px; }
+  .content { position: absolute; top: 118px; left: 16px; width: 180px; }
+  .section-title { color: #b7c1c4; font-size: 14px; font-weight: bold; line-height: 20px; }
+  .value { margin-top: 2px; font-size: 30px; font-weight: bold; line-height: 40px; }
+  .change { font-size: 15px; font-weight: bold; line-height: 22px; }
+  .section-meta { margin-top: 4px; color: #8f9b9f; font-size: 12px; line-height: 18px; }
+  .divider { width: 180px; height: 1px; margin: 14px 0; background: #2c373c; }
+  .detail-footer { position: absolute; top: 448px; left: 26px; width: 160px; color: #8f9b9f; font-size: 11px; }
+</style>
+
+<div class="frame">
+  <div class="band" aria-label="基金列表">
+    <div class="title">基金看板</div>
+    <div class="pill">已同步</div>
+    <div class="list">
+      <div class="row">
+        <div class="row-main"><div class="row-name">沪深300ETF</div><div class="row-meta">场内 · 15:00</div></div>
+        <div class="row-side"><div class="row-change up">+1.26%</div></div>
+        <div class="row-divider"></div>
+      </div>
+      <div class="row">
+        <div class="row-main"><div class="row-name">中证500ETF</div><div class="row-meta">场内 · 15:00</div></div>
+        <div class="row-side"><div class="row-change down">−0.48%</div></div>
+        <div class="row-divider"></div>
+      </div>
+      <div class="row">
+        <div class="row-main"><div class="row-name">创业板ETF</div><div class="row-meta">场内 · 14:00</div></div>
+        <div class="row-side"><div class="row-change up">+0.62%</div></div>
+        <div class="row-divider"></div>
+      </div>
+      <div class="row">
+        <div class="row-main"><div class="row-name">华夏成长</div><div class="row-meta">净值 · 12-04</div></div>
+        <div class="row-side"><div class="row-change flat">0.00%</div><div class="row-status">待公布</div></div>
+        <div class="row-divider"></div>
+      </div>
+      <div class="row">
+        <div class="row-main"><div class="row-name">债券基金</div><div class="row-meta">净值 · 12-04</div></div>
+        <div class="row-side"><div class="row-change up">+0.12%</div></div>
+        <div class="row-divider"></div>
+      </div>
+    </div>
+    <div class="footer"><span>ETF 小时档</span><b>刷新</b></div>
+  </div>
+  <span>列表页 · 212×520</span>
+</div>
+
+<div class="frame">
+  <div class="band" aria-label="基金详情">
+    <div class="back">返回</div>
+    <div class="name">沪深300ETF</div>
+    <div class="sub">510300.SH · ETF</div>
+    <div class="content">
+      <div class="section-title">场内价格</div>
+      <div class="value">4.213</div>
+      <div class="change up">+1.26%</div>
+      <div class="section-meta">报价 15:00</div>
+      <div class="divider"></div>
+      <div class="section-title">正式净值</div>
+      <div class="value">4.2079</div>
+      <div class="change up">较上期 +1.20%</div>
+      <div class="section-meta">净值日期 12-04</div>
+    </div>
+    <div class="detail-footer">检查 15:00 · 小时档</div>
+  </div>
+  <span>详情页 · 212×520</span>
+</div>
+</html>
