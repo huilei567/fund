@@ -1,79 +1,86 @@
 <template>
   <div class="page">
     <div class="header">
-      <text class="back-action" if="{{screen === 'settings'}}" onclick="closeSettings">‹</text>
+      <div class="back-action" if="{{screen === 'settings'}}" onclick="closeSettings">
+        <div class="action-face"><text class="back-icon">‹</text></div>
+      </div>
       <text class="title">{{screenTitle}}</text>
       <div class="header-action" onclick="manualRefresh">
-        <image class="action-icon" src="/common/refresh.png"></image>
+        <div class="action-face"><image class="action-icon" src="/common/refresh.png"></image></div>
       </div>
       <div class="header-action" if="{{screen !== 'settings'}}" onclick="openSettings">
-        <image class="action-icon" src="/common/settings.png"></image>
+        <div class="action-face"><image class="action-icon" src="/common/settings.png"></image></div>
       </div>
     </div>
 
-    <div class="status-pill status-pill-{{statusTone}}">
+    <div class="status-line">
+      <div class="status-dot status-dot-{{statusTone}}"></div>
       <text class="status-label">{{statusText}}</text>
       <text class="status-time" if="{{statusTimeText}}">{{statusTimeText}}</text>
     </div>
 
-    <div class="profit-panel" if="{{screen === 'profit'}}">
-      <div class="profit-scope" onclick="cycleProfitCode">
-        <text class="scope-name">{{scopeName}}</text>
-        <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
-      </div>
-      <div class="periods">
-        <text class="period {{profitPeriod === $item.id ? 'period-active' : ''}}"
-          for="{{periods}}" onclick="selectPeriod($item.id)">{{$item.label}}</text>
-      </div>
-      <div class="profit-card">
-        <div class="profit-empty" if="{{!profitView.hasRows}}">
-          <text class="empty-title profit-empty-text">暂无收益</text>
-          <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+    <scroll class="content-scroll" scroll-y="true" if="{{screen === 'profit'}}">
+      <div class="profit-panel">
+        <div class="profit-scope" onclick="cycleProfitCode">
+          <text class="scope-name">{{scopeName}}</text>
+          <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
         </div>
-        <div class="profit-data" if="{{profitView.hasRows}}">
-          <text class="profit-date">{{profitView.dateText}}</text>
-          <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
-          <div class="profit-chart">
-            <div class="zero-line"></div>
-            <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
-              for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
-              <div class="chart-half chart-upper">
-                <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up}}px;"></div>
-                <div class="bar-flat" if="{{$item.flat}}"></div>
-              </div>
-              <div class="chart-half">
-                <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down}}px;"></div>
+        <div class="periods">
+          <text class="period {{profitPeriod === $item.id ? 'period-active' : ''}}"
+            for="{{periods}}" onclick="selectPeriod($item.id)">{{$item.label}}</text>
+        </div>
+        <div class="profit-card">
+          <div class="profit-empty" if="{{!profitView.hasRows}}">
+            <text class="empty-title profit-empty-text">暂无收益</text>
+            <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+          </div>
+          <div class="profit-data" if="{{profitView.hasRows}}">
+            <text class="profit-date">{{profitView.dateText}}</text>
+            <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
+            <div class="profit-chart">
+              <div class="zero-line"></div>
+              <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
+                for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
+                <div class="chart-half chart-upper">
+                  <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up * 100 / 41}}%;"></div>
+                  <div class="bar-flat" if="{{$item.flat}}"></div>
+                </div>
+                <div class="chart-half">
+                  <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down * 100 / 41}}%;"></div>
+                </div>
               </div>
             </div>
-          </div>
-          <text class="profit-hint" if="{{!profitLastPage || profitStatus === 'loading'}}">{{profitHint}}</text>
-          <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
-            <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
-            <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
-            <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
+            <text class="profit-hint" if="{{!profitLastPage || profitStatus === 'loading'}}">{{profitHint}}</text>
+            <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
+              <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
+              <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
+              <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </scroll>
 
-    <div class="list" if="{{screen === 'watchlist' && hasItems}}">
-      <div class="row" for="{{items}}" onclick="openDetail($item.code)">
-        <div class="row-main">
-          <text class="row-name">{{$item.name}}</text>
-          <text class="row-meta">{{$item.metaText}}</text>
+    <scroll class="content-scroll" scroll-y="true" if="{{screen === 'watchlist'}}">
+      <div class="list" if="{{hasItems}}">
+        <div class="row" for="{{items}}" onclick="openDetail($item.code)">
+          <div class="row-main">
+            <text class="row-name">{{$item.name}}</text>
+            <text class="row-meta">{{$item.metaText}}</text>
+          </div>
+          <div class="row-side">
+            <text class="row-change text-tone-{{$item.tone}}">{{$item.changeText}}</text>
+            <text class="row-status row-status-{{$item.statusTone}}" if="{{$item.statusText}}">{{$item.statusText}}</text>
+          </div>
+          <div class="row-divider"></div>
         </div>
-        <div class="row-side">
-          <text class="row-change text-tone-{{$item.tone}}">{{$item.changeText}}</text>
-          <text class="row-status row-status-{{$item.statusTone}}" if="{{$item.statusText}}">{{$item.statusText}}</text>
-        </div>
-        <div class="row-divider"></div>
       </div>
-    </div>
 
-    <div class="empty" if="{{screen === 'watchlist' && !hasItems}}">
-      <text class="empty-title">{{emptyTitle}}</text>
-      <text class="empty-hint">{{emptyHint}}</text>
-    </div>
+      <div class="empty" if="{{!hasItems}}">
+        <text class="empty-title">{{emptyTitle}}</text>
+        <text class="empty-hint">{{emptyHint}}</text>
+      </div>
+    </scroll>
 
     <div class="settings-card" if="{{screen === 'settings'}}">
       <text class="settings-label">更新档位</text>
@@ -589,17 +596,18 @@ export default {
 <style>
 .page {
   width: 212px;
-  height: 520px;
+  height: 100%;
+  padding-top: 42px;
+  padding-bottom: 38px;
   background-color: #eaf0f3;
-  position: relative;
+  flex-direction: column;
+  align-items: center;
 }
 
 .header {
-  position: absolute;
-  top: 44px;
-  left: 22px;
-  width: 168px;
-  height: 38px;
+  width: 180px;
+  height: 36px;
+  flex-shrink: 0;
   flex-direction: row;
   align-items: center;
 }
@@ -612,74 +620,84 @@ export default {
 }
 
 .header-action, .back-action {
-  width: 34px;
-  height: 34px;
-  border-radius: 17px;
-  background-color: #f8fbfb;
+  width: 36px;
+  height: 36px;
   align-items: center;
   justify-content: center;
 }
 
-.header-action {
-  margin-left: 6px;
+.action-face {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #f3f7f9;
+  align-items: center;
+  justify-content: center;
 }
 
 .action-icon {
-  width: 19px;
-  height: 19px;
+  width: 16px;
+  height: 16px;
+  opacity: 0.8;
 }
 
 .back-action {
-  color: #176faf;
-  font-size: 25px;
-  margin-right: 8px;
-  text-align: center;
+  margin-right: 4px;
 }
 
-.status-pill {
-  position: absolute;
-  top: 92px;
-  left: 47px;
-  width: 118px;
-  height: 25px;
-  border-width: 1px;
-  border-style: solid;
-  border-radius: 14px;
+.back-icon {
+  color: #176faf;
+  font-size: 22px;
+  line-height: 24px;
+}
+
+.status-line {
+  width: 180px;
+  height: 18px;
+  margin-bottom: 7px;
+  flex-shrink: 0;
   flex-direction: row;
-  justify-content: center;
   align-items: center;
 }
 
-.status-pill-healthy {
-  background-color: #e0f1e9;
-  border-color: #9fcdb6;
+.status-dot {
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 3px;
 }
 
-.status-pill-warning {
-  background-color: #fff3d8;
-  border-color: #e4ca92;
+.status-dot-healthy {
+  background-color: #198052;
 }
 
-.status-pill-danger {
-  background-color: #fbe8e7;
-  border-color: #e0aaa5;
+.status-dot-warning {
+  background-color: #9a680c;
+}
+
+.status-dot-danger {
+  background-color: #c5423e;
 }
 
 .status-label,
 .status-time {
-  color: #26394b;
-  font-size: 12px;
-  font-weight: bold;
+  color: #52616d;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .status-time {
   margin-left: 5px;
 }
 
+.content-scroll {
+  width: 180px;
+  height: 335px;
+  flex-shrink: 1;
+  flex-direction: column;
+}
+
 .list {
-  position: absolute;
-  top: 132px;
-  left: 16px;
   width: 180px;
   flex-direction: column;
 }
@@ -778,10 +796,8 @@ export default {
 }
 
 .empty {
-  position: absolute;
-  top: 220px;
-  left: 16px;
   width: 180px;
+  padding-top: 28px;
   flex-direction: column;
   align-items: center;
 }
@@ -806,17 +822,16 @@ export default {
 }
 
 .tabs {
-  position: absolute;
-  top: 432px;
-  left: 26px;
   width: 160px;
-  height: 43px;
-  padding: 3px;
-  border-radius: 22px;
-  background-color: #f8fbfb;
+  height: 38px;
+  margin-top: 6px;
+  padding: 2px;
+  border-radius: 19px;
+  background-color: #f3f7f9;
   border-width: 1px;
   border-style: solid;
-  border-color: #ffffff;
+  border-color: #e2e9ed;
+  flex-shrink: 0;
   flex-direction: row;
   align-items: center;
 }
@@ -830,8 +845,8 @@ export default {
 
 .tab {
   flex: 1;
-  height: 36px;
-  border-radius: 18px;
+  height: 32px;
+  border-radius: 16px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -843,8 +858,8 @@ export default {
 }
 
 .tab-icon {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   margin-right: 4px;
 }
 
@@ -854,7 +869,7 @@ export default {
 
 .tab-label {
   color: #68747d;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .tab-label-active, .period-active {
@@ -862,16 +877,13 @@ export default {
 }
 
 .profit-panel, .settings-card {
-  position: absolute;
-  top: 132px;
-  left: 16px;
   width: 180px;
   flex-direction: column;
 }
 
 .profit-scope, .periods {
   width: 180px;
-  height: 36px;
+  height: 32px;
   flex-direction: row;
   align-items: center;
 }
@@ -884,12 +896,12 @@ export default {
   background-color: #f8fbfb;
   border-width: 1px;
   border-style: solid;
-  border-color: #bfcdd6;
+  border-color: #d9e3e9;
 }
 
 .scope-name {
   width: 138px;
-  color: #176faf;
+  color: #425866;
   font-size: 14px;
   font-weight: bold;
   lines: 1;
@@ -902,26 +914,24 @@ export default {
 }
 
 .periods {
-  margin-top: 7px;
-  margin-bottom: 7px;
-  border-radius: 18px;
+  margin-top: 4px;
+  margin-bottom: 5px;
+  border-radius: 16px;
+  background-color: #f3f7f9;
 }
 
 .period {
   height: 29px;
   line-height: 29px;
   border-radius: 14px;
+  background-color: #f3f7f9;
   margin-left: 2px;
   margin-right: 2px;
-  border-width: 1px;
-  border-style: solid;
-  border-color: #bbc9d3;
   font-size: 13px;
 }
 
 .period-active {
   background-color: #e1eef8;
-  border-color: #a4c4de;
 }
 
 .profit-card, .settings-card {
@@ -932,7 +942,6 @@ export default {
 
 .profit-card {
   width: 180px;
-  height: 204px;
 }
 
 .profit-empty, .profit-data {
@@ -942,6 +951,7 @@ export default {
 }
 
 .profit-empty {
+  height: 102px;
   justify-content: center;
 }
 
@@ -958,7 +968,7 @@ export default {
 .profit-value {
   width: 160px;
   height: 35px;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: bold;
   lines: 1;
   text-align: center;
@@ -1065,5 +1075,54 @@ export default {
   color: #20262a;
   font-size: 18px;
   font-weight: bold;
+}
+
+@media screen and (min-width: 150) {
+  .page {
+    padding-top: 14px;
+    padding-bottom: 8px;
+  }
+
+  .status-line {
+    margin-bottom: 4px;
+  }
+
+  .content-scroll {
+    height: 179px;
+  }
+
+  .profit-scope, .periods {
+    height: 28px;
+  }
+
+  .periods {
+    margin-top: 3px;
+    margin-bottom: 3px;
+  }
+
+  .period {
+    height: 26px;
+    line-height: 26px;
+  }
+
+  .profit-empty {
+    height: 88px;
+  }
+
+  .profit-chart, .chart-column {
+    height: 50px;
+  }
+
+  .profit-chart {
+    margin-top: 3px;
+  }
+
+  .chart-half {
+    height: 25px;
+  }
+
+  .zero-line {
+    top: 25px;
+  }
 }
 </style>
