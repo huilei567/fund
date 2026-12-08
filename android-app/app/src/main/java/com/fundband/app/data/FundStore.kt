@@ -5,7 +5,7 @@ import androidx.core.content.edit
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** 自选、档位、行情缓存与交易日历的本地持久化。Token 不进入这里。 */
+/** 自选、档位、行情缓存与交易日历的本地持久化。 */
 class FundStore(context: Context) {
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -36,6 +36,21 @@ class FundStore(context: Context) {
 
   fun saveCalendar(calendar: TradingCalendar) {
     prefs.edit { putString(CALENDAR_KEY, json.encodeToString(TradingCalendar.serializer(), calendar)) }
+  }
+
+  fun loadHoldings(code: String): List<HoldingRecord> = decodeList("holdings:$code", HoldingRecord.serializer())
+
+  fun saveHoldings(code: String, records: List<HoldingRecord>) {
+    prefs.edit { putString("holdings:$code", json.encodeToString(ListSerializer(HoldingRecord.serializer()), records)) }
+  }
+
+  fun loadProfitHistory(code: String): ProfitHistory? {
+    val raw = prefs.getString("profit_history:$code", null) ?: return null
+    return runCatching { json.decodeFromString(ProfitHistory.serializer(), raw) }.getOrNull()
+  }
+
+  fun saveProfitHistory(code: String, history: ProfitHistory) {
+    prefs.edit { putString("profit_history:$code", json.encodeToString(ProfitHistory.serializer(), history)) }
   }
 
   fun lastRefreshAtMs(): Long? = prefs.getLong(LAST_REFRESH_KEY, 0L).takeIf { it > 0L }

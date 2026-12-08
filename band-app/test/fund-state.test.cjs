@@ -5,6 +5,7 @@ const {
   sanitizeFundSnapshot,
   createListView,
   createDetailView,
+  createProfitView,
   createEmptyView,
   formatPct,
 } = require("../src/common/fund-state.cjs");
@@ -56,6 +57,54 @@ test("合法快照通过校验并只保留白名单字段", () => {
   assert.equal(result.mode, "etf_hourly");
   assert.deepEqual(Object.keys(result), ["nonce", "refreshing", "mode", "items"]);
   assert.deepEqual(Object.keys(result.items[0]), ["code", "name", "kind", "nav", "quote"]);
+});
+
+function profitSnapshot(overrides) {
+  return snapshot({
+    version: 2,
+    profit: {
+      period: "day",
+      code: null,
+      page: 0,
+      lastPage: 1,
+      status: "ready",
+      codes: ["510300.SH"],
+      rows: [
+        { date: "2026-12-04", amount: "12.50" },
+        { date: "2026-12-03", amount: "-6.25" },
+        { date: "2026-12-02", amount: "0.00" },
+      ],
+      ...overrides,
+    },
+  });
+}
+
+test("新版手环仍能读取旧版手机的行情快照", () => {
+  const legacy = sanitizeFundSnapshot(snapshot());
+  assert.equal(legacy.profit, undefined);
+  assert.equal(createListView(legacy).items.length, snapshot().items.length);
+});
+
+test("收益图从左到右按日期显示，点击负收益柱可读取金额", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshot()).profit;
+  assert.deepEqual({ page: profit.page, last: profit.lastPage }, { page: 0, last: 1 });
+  const view = createProfitView(profit, "2026-12-03");
+  assert.equal(view.amountText, "-6.25 元");
+  assert.equal(view.tone, "down");
+  assert.deepEqual(view.bars.map((bar) => [bar.date, bar.up, bar.down, bar.selected]), [
+    ["2026-12-02", 0, 0, false],
+    ["2026-12-03", 0, 19, true],
+    ["2026-12-04", 38, 0, false],
+  ]);
+});
+
+test("收益快照拒绝附带份额、非法页码和乱序周期", () => {
+  assert.throws(() => sanitizeFundSnapshot(profitSnapshot({ shares: "20" })), /field/);
+  assert.throws(() => sanitizeFundSnapshot(profitSnapshot({ page: 2 })), /page/);
+  assert.throws(() => sanitizeFundSnapshot(profitSnapshot({
+    rows: [{ date: "2026-12-01", amount: "1.23" }, { date: "2026-12-04", amount: "9.00" }],
+  })), /date/);
+  assert.throws(() => sanitizeFundSnapshot(profitSnapshot({ rows: [{ date: "2026-12-01", amount: "4e10" }] })), /amount/);
 });
 
 test("顶层多余字段整份拒绝", () => {

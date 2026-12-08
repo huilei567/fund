@@ -12,41 +12,27 @@ class FundCalculationsTest {
   private val day3 = LocalDate.of(2026, 12, 4)
 
   @Test
-  fun `same nav date keeps the latest announcement`() {
+  fun `record uses the latest nav date and the published return`() {
     val rows =
       listOf(
-        NavRow(day3, day3, 1.10, 1.20),
-        NavRow(day3, day3.plusDays(1), 1.12, 1.22),
+        NavRow(day2, 1.0, 1.0),
+        NavRow(day3, 0.95, 2.0),
+        NavRow(day1, 0.9, 0.9),
       )
-    val latest = NavCalculator.latest(rows)
-    assertEquals(1.12, latest?.unitNav ?: 0.0, 0.000001)
+    val latest = NavCalculator.record(rows, day3, 1000L)
+    assertEquals(0.95, latest.value!!, 0.000001)
+    assertEquals(2.0, latest.changePct!!, 0.0001)
   }
 
   @Test
-  fun `change uses the two most recent distinct nav dates`() {
-    val rows =
-      listOf(
-        NavRow(day2, day2, 1.0, 1.0),
-        NavRow(day3, day3, 1.1, 1.1),
-        NavRow(day1, day1, 0.9, 0.9),
-      )
-    val pct = NavCalculator.changePct(rows)
-    assertEquals(10.0, pct ?: 0.0, 0.0001)
-  }
-
-  @Test
-  fun `change is null when the previous adj nav is missing`() {
-    val rows =
-      listOf(
-        NavRow(day2, day2, 1.0, null),
-        NavRow(day3, day3, 1.1, 1.1),
-      )
-    assertNull(NavCalculator.changePct(rows))
+  fun `change is null when the provider did not publish a return`() {
+    val rows = listOf(NavRow(day2, 1.0, 1.0), NavRow(day3, 1.1, null))
+    assertNull(NavCalculator.record(rows, day3, 1000L).changePct)
   }
 
   @Test
   fun `record is pending when the target nav date has not been published`() {
-    val rows = listOf(NavRow(day2, day2, 1.0, 1.0), NavRow(day1, day1, 0.99, 0.99))
+    val rows = listOf(NavRow(day2, 1.0, 1.0), NavRow(day1, 0.99, 0.99))
     val record = NavCalculator.record(rows, expectedDate = day3, checkedAtMs = 1000L)
     assertEquals(QuoteStatus.Pending, record.status)
     assertEquals(day2.toString(), record.asOf)
@@ -55,7 +41,7 @@ class FundCalculationsTest {
 
   @Test
   fun `record is ok when the expected nav date is present`() {
-    val rows = listOf(NavRow(day3, day3, 1.1, 1.1), NavRow(day2, day2, 1.0, 1.0))
+    val rows = listOf(NavRow(day3, 1.1, 10.0), NavRow(day2, 1.0, 1.0))
     val record = NavCalculator.record(rows, expectedDate = day3, checkedAtMs = 1000L)
     assertEquals(QuoteStatus.Ok, record.status)
     assertEquals(10.0, record.changePct ?: 0.0, 0.0001)

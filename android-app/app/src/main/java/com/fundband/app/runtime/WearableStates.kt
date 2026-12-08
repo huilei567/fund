@@ -16,8 +16,8 @@ internal class WearableRegistrationState {
   private var connectionSubscriptionPending = false
   private var communicationConfirmed = false
 
-  fun planFor(nodeId: String, restart: Boolean = false): WearableRegistrationPlan {
-    if (this.nodeId != nodeId || restart) {
+  fun planFor(nodeId: String): WearableRegistrationPlan {
+    if (this.nodeId != nodeId) {
       this.nodeId = nodeId
       registrationGeneration += 1
       resetRegistrationFlags()
@@ -39,27 +39,35 @@ internal class WearableRegistrationState {
     messagesRegistered = true
   }
 
+  fun markMessageRegistrationFailed(nodeId: String, generation: Long) {
+    if (isCurrent(nodeId, generation)) messageRegistrationPending = false
+  }
+
   fun markConnectionSubscribed(nodeId: String, generation: Long) {
     if (!isCurrent(nodeId, generation)) return
     connectionSubscriptionPending = false
     connectionSubscribed = true
   }
 
-  fun markDisconnected(nodeId: String, generation: Long? = null) {
-    if (this.nodeId != nodeId || (generation != null && generation != registrationGeneration)) return
+  fun markConnectionSubscriptionFailed(nodeId: String, generation: Long) {
+    if (isCurrent(nodeId, generation)) connectionSubscriptionPending = false
+  }
+
+  fun markDisconnected(nodeId: String) {
+    if (this.nodeId != nodeId) return
     registrationGeneration += 1
     resetRegistrationFlags()
   }
 
-  fun markCommunicationConfirmed(nodeId: String) {
-    if (this.nodeId == nodeId) communicationConfirmed = true
+  fun setCommunicationConfirmed(nodeId: String, confirmed: Boolean) {
+    if (this.nodeId == nodeId) communicationConfirmed = confirmed
   }
 
   fun hasConfirmedCommunication(nodeId: String): Boolean =
     this.nodeId == nodeId && communicationConfirmed
 
   fun isReady(nodeId: String): Boolean =
-    this.nodeId == nodeId && messagesRegistered && connectionSubscribed
+    this.nodeId == nodeId && messagesRegistered
 
   fun clear() {
     nodeId = null

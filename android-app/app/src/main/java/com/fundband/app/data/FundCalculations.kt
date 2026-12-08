@@ -14,42 +14,21 @@ import kotlin.math.roundToLong
 val SHANGHAI_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 private const val SHANGHAI_OFFSET_HOURS = 8
 
-private val NAV_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd")
 private val TRADE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 data class NavRow(
   val navDate: LocalDate,
-  val annDate: LocalDate?,
-  val unitNav: Double?,
-  val adjNav: Double?,
+  val unitNav: Double,
+  val changePct: Double?,
 )
 
-/**
- * 正式净值的展示计算。同一净值日期有多条公告时取最近公告；
- * 涨跌使用最近两个不同净值日期的复权单位净值。
- */
+/** 正式净值与涨跌使用数据源发布的单位净值和日增长率。 */
 object NavCalculator {
-  fun dedupeByDate(rows: List<NavRow>): List<NavRow> =
-    rows.groupBy { it.navDate }
-      .map { (_, sameDate) -> sameDate.maxByOrNull { it.annDate ?: LocalDate.MIN }!! }
-      .sortedByDescending { it.navDate }
-
-  fun latest(rows: List<NavRow>): NavRow? = dedupeByDate(rows).firstOrNull()
-
-  fun changePct(rows: List<NavRow>): Double? {
-    val distinct = dedupeByDate(rows)
-    if (distinct.size < 2) return null
-    val current = distinct[0].adjNav
-    val previous = distinct[1].adjNav
-    if (current == null || previous == null || previous <= 0.0) return null
-    return (current / previous - 1.0) * 100.0
-  }
-
   /**
    * @param expectedDate 这一档检查期望看到的净值日期；为空时不判定「待公布」。
    */
   fun record(rows: List<NavRow>, expectedDate: LocalDate?, checkedAtMs: Long): QuoteRecord {
-    val latest = latest(rows)
+    val latest = rows.maxByOrNull { it.navDate }
       ?: return QuoteRecord(
         value = null,
         changePct = null,
@@ -60,7 +39,7 @@ object NavCalculator {
     val pending = expectedDate != null && latest.navDate != expectedDate
     return QuoteRecord(
       value = latest.unitNav,
-      changePct = changePct(rows),
+      changePct = latest.changePct,
       asOf = latest.navDate.toString(),
       lastCheckedAtMs = checkedAtMs,
       status = if (pending) QuoteStatus.Pending else QuoteStatus.Ok,
@@ -170,9 +149,6 @@ object FundFormat {
 
   fun parseDate(raw: String?): LocalDate? =
     raw?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-
-  fun parseNavDate(raw: String?): LocalDate? =
-    raw?.trim()?.takeIf { it.length == 8 }?.let { runCatching { LocalDate.parse(it, NAV_DATE_FORMAT) }.getOrNull() }
 
   fun navDateWire(date: LocalDate): String = date.toString()
 

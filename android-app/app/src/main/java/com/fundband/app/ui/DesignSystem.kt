@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,6 +202,22 @@ fun glassSurface(alpha: Float = .56f): Color =
   } else {
     if (alpha >= .7f) FundTokens.Color.SurfaceElevatedLight else FundTokens.Color.SurfaceLight
   }
+
+@Composable
+internal fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
+  IconButton(
+    onClick = onClick,
+    enabled = enabled,
+    modifier = Modifier.background(glassSurface(alpha = .54f), CircleShape).size(38.dp),
+  ) {
+    Icon(
+      icon,
+      contentDescription = label,
+      tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f),
+      modifier = Modifier.size(19.dp),
+    )
+  }
+}
 
 @Composable
 fun GlassCard(

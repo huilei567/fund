@@ -5,20 +5,23 @@ import com.fundband.app.BuildConfig
 import com.fundband.app.schedule.QuoteKind
 import com.fundband.app.schedule.RefreshTarget
 import com.fundband.app.schedule.SchedulePlanner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZonedDateTime
 
-data class ApiPermissionResult(
+data class DataSourceResult(
   val label: String,
   val ok: Boolean,
   val detail: String,
@@ -27,31 +30,32 @@ data class ApiPermissionResult(
 data class FundAppState(
   val entries: List<FundEntry> = emptyList(),
   val mode: UpdateMode = UpdateMode.Daily,
-  val tokenConfigured: Boolean = false,
   val refreshing: Boolean = false,
   val lastRefreshAtMs: Long? = null,
   val bandConnected: Boolean = false,
   val bandChecking: Boolean = false,
+  val bandConnectionDetail: String? = null,
   val calendarTodayKnown: Boolean = false,
-  val permissionResults: List<ApiPermissionResult> = emptyList(),
-  val permissionChecking: Boolean = false,
+  val dataSourceResults: List<DataSourceResult> = emptyList(),
+  val dataSourceChecking: Boolean = false,
   val notice: String? = null,
+  val holdings: Map<String, List<HoldingRecord>> = emptyMap(),
+  val profitHistory: Map<String, ProfitHistory> = emptyMap(),
+  val profitLoading: Set<String> = emptySet(),
+  val profitErrors: Set<String> = emptySet(),
 )
 
-/**
- * 自选、行情缓存与检查调度的唯一入口。所有网络请求串行执行，
- * 手动检查与后台 Worker 都走同一套到期判断。
- */
+/** 自选、行情缓存与检查调度的入口。手动检查与后台 Worker 共用刷新流程。 */
 class FundRepository(
   context: Context,
   private val clock: () -> Long = System::currentTimeMillis,
-  private val client: TushareClient = TushareClient(),
+  private val client: PublicFundClient = PublicFundClient(),
 ) {
   private val appContext = context.applicationContext
   private val store = FundStore(appContext)
-  private val tokenStore = TokenStore(appContext)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val refreshMutex = Mutex()
+  private val profitMutex = Mutex()
 
   private val _state = MutableStateFlow(loadInitialState())
   val state: StateFlow<FundAppState> = _state.asStateFlow()
@@ -77,26 +81,31 @@ class FundRepository(
     val fund = SelectedFund(code = code, name = displayName, kind = kind)
     val entries = current.entries + FundEntry(fund = fund)
     persist(entries)
+    val holdings = store.loadHoldings(code)
+    if (holdings.isNotEmpty()) {
+      val history = store.loadProfitHistory(code)
+      _state.update {
+        it.copy(
+          holdings = it.holdings + (code to holdings),
+          profitHistory = if (history == null) it.profitHistory else it.profitHistory + (code to history),
+        )
+      }
+    }
     scope.launch {
-      if (name.isBlank()) resolveFundName(code, kind)
+      if (name.isBlank()) resolveFundName(code)
       refresh(manual = true, onlyCodes = setOf(code))
     }
     return null
   }
 
-  private suspend fun resolveFundName(code: String, kind: FundKind) {
-    val token = tokenStore.load() ?: return
-    val lookup =
-      runCatching { client.fundBasic(token, code, kind) }
-        .getOrNull()
-        ?.takeIf { it.name.isNotBlank() }
-        ?: return
-    val entries =
-      _state.value.entries.map { entry ->
-        if (entry.fund.code != code) entry
-        else entry.copy(fund = entry.fund.copy(name = lookup.name.take(MAX_FUND_NAME_LENGTH)))
-      }
-    persistQuietly(entries, _state.value)
+  private suspend fun resolveFundName(code: String) {
+    val name = runCatching { client.fundName(code) }.getOrNull() ?: return
+    val current = _state.value
+    val entries = current.entries.map { entry ->
+      if (entry.fund.code != code || entry.fund.name != "基金 ${code.take(6)}") entry
+      else entry.copy(fund = entry.fund.copy(name = name.take(MAX_FUND_NAME_LENGTH)))
+    }
+    persist(entries)
   }
 
   fun removeFund(code: String) {
@@ -120,11 +129,11 @@ class FundRepository(
   fun setMode(mode: UpdateMode) {
     if (_state.value.mode == mode) return
     store.saveMode(mode)
-    _state.value = _state.value.copy(mode = mode)
+    _state.update { it.copy(mode = mode) }
     scope.launch { runDueChecks() }
   }
 
-  /** 调试入口：不配置 Token 也能先验证 APK ↔ RPK 链路与手环排版。 */
+  /** 调试入口：使用示例行情验证 APK ↔ RPK 链路与手环排版。 */
   fun loadDemoData() {
     if (!BuildConfig.DEBUG) return
     val current = _state.value.entries
@@ -140,39 +149,104 @@ class FundRepository(
     notify("已载入 ${additions.size} 只示例基金")
   }
 
-  fun setBandConnected(connected: Boolean) {
-    _state.value = _state.value.copy(bandConnected = connected, bandChecking = false)
+  fun setBandConnected(connected: Boolean, detail: String? = null) {
+    _state.update { it.copy(bandConnected = connected, bandChecking = false, bandConnectionDetail = detail) }
   }
 
   fun setBandChecking(checking: Boolean) {
-    _state.value = _state.value.copy(bandChecking = checking)
+    _state.update { it.copy(bandChecking = checking) }
   }
 
   fun clearNotice() {
-    if (_state.value.notice != null) _state.value = _state.value.copy(notice = null)
+    _state.update { it.copy(notice = null) }
   }
 
   private fun notify(text: String) {
-    _state.value = _state.value.copy(notice = text)
-  }
-
-  // ---------------------------------------------------------------- Token
-
-  fun saveToken(token: String) {
-    tokenStore.save(token)
-    _state.value = _state.value.copy(tokenConfigured = tokenStore.hasToken())
-    if (token.isNotBlank()) scope.launch { refresh(manual = true) }
-  }
-
-  fun clearToken() {
-    tokenStore.clear()
-    _state.value = _state.value.copy(tokenConfigured = false)
+    _state.update { it.copy(notice = text) }
   }
 
   // ---------------------------------------------------------------- 检查入口
 
   fun requestManualRefresh() {
     scope.launch { refresh(manual = true) }
+  }
+
+  fun saveHolding(code: String, date: String, shares: String, cash: String): String? {
+    val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+    validateHolding(date, shares, cash, today)?.let { return it }
+    if (_state.value.entries.none { it.fund.code == code }) return "该基金已移出自选"
+    val record = HoldingRecord(
+      date.trim(),
+      shares.trim().toBigDecimal().stripTrailingZeros().toPlainString(),
+      cash.trim().ifEmpty { "0" }.toBigDecimal().stripTrailingZeros().toPlainString(),
+    )
+    val records = _state.value.holdings[code].orEmpty().filterNot { it.date == record.date } + record
+    saveHoldings(code, records.sortedBy { it.date })
+    refreshProfit(code)
+    return null
+  }
+
+  fun removeHolding(code: String, date: String) {
+    saveHoldings(code, _state.value.holdings[code].orEmpty().filterNot { it.date == date })
+  }
+
+  private fun saveHoldings(code: String, records: List<HoldingRecord>) {
+    store.saveHoldings(code, records)
+    _state.update { it.copy(holdings = it.holdings + (code to records)) }
+  }
+
+  fun refreshProfit(code: String? = null, force: Boolean = false) {
+    scope.launch {
+      profitMutex.withLock {
+        val state = _state.value
+        val now = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE)
+        val requests = state.entries.mapNotNull { entry ->
+          val fund = entry.fund
+          if (code != null && code != fund.code) return@mapNotNull null
+          val first = state.holdings[fund.code]?.firstOrNull()?.date?.let(FundFormat::parseDate) ?: return@mapNotNull null
+          val from = first.minusDays(35)
+          val cache = state.profitHistory[fund.code]
+          val end = if (fund.kind == FundKind.Etf && now.toLocalTime() < LocalTime.of(15, 0)) {
+            now.toLocalDate().minusDays(1)
+          } else {
+            now.toLocalDate()
+          }
+          if (!force && cache != null && cache.from <= from.toString() &&
+            clock() - cache.checkedAtMs in 0 until PROFIT_REFRESH_MS
+          ) return@mapNotNull null
+          Triple(fund, from, end)
+        }
+        val codes = requests.map { it.first.code }.toSet()
+        _state.update { it.copy(profitLoading = codes, profitErrors = it.profitErrors - codes) }
+        try {
+          for ((fund, from, end) in requests) {
+            try {
+              val cached = _state.value.profitHistory[fund.code]?.takeIf { it.from <= from.toString() }
+              val last = cached?.prices?.lastOrNull()?.date?.let(FundFormat::parseDate)
+              val requestStart = if (last == null) from else maxOf(from, last.minusDays(7))
+              val prices = client.profitPrices(fund, requestStart, end)
+              if (prices.isEmpty() && cached == null) {
+                _state.update { it.copy(profitErrors = it.profitErrors + fund.code) }
+                continue
+              }
+              val merged = (cached?.prices.orEmpty() + prices)
+                .associateBy { it.date }.values.sortedBy { it.date }
+              val history = ProfitHistory(from.toString(), merged, clock())
+              store.saveProfitHistory(fund.code, history)
+              _state.update { it.copy(profitHistory = it.profitHistory + (fund.code to history)) }
+            } catch (error: CancellationException) {
+              throw error
+            } catch (_: Exception) {
+              _state.update { it.copy(profitErrors = it.profitErrors + fund.code) }
+            } finally {
+              _state.update { it.copy(profitLoading = it.profitLoading - fund.code) }
+            }
+          }
+        } finally {
+          _state.update { it.copy(profitLoading = emptySet()) }
+        }
+      }
+    }
   }
 
   fun runDueChecks(onlyCodes: Set<String> = emptySet()) {
@@ -184,73 +258,51 @@ class FundRepository(
     refresh(manual = false, onlyCodes = onlyCodes)
   }
 
-  fun checkPermissions() {
-    if (_state.value.permissionChecking) return
-    _state.value = _state.value.copy(permissionChecking = true, permissionResults = emptyList())
+  fun checkDataSources() {
+    if (_state.value.dataSourceChecking) return
+    _state.update { it.copy(dataSourceChecking = true, dataSourceResults = emptyList()) }
     scope.launch {
-      val token = tokenStore.load()
-      if (token == null) {
-        _state.value =
-          _state.value.copy(
-            permissionChecking = false,
-            permissionResults =
-              listOf(
-                ApiPermissionResult("正式净值 fund_nav", false, "未填写 Token"),
-                ApiPermissionResult("交易日历 trade_cal", false, "未填写 Token"),
-                ApiPermissionResult("ETF 行情 rt_etf_k", false, "未填写 Token"),
-              ),
-          )
-        return@launch
+      try {
+        val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+        val results = listOf(
+          probe("正式净值") { client.fundNav("000001.OF", today.minusDays(10), today).isNotEmpty() },
+          probe("交易日历") { today in client.tradeCalendar(today, today.plusDays(7)) },
+          probe("ETF 行情") { client.etfQuote("510300.SH") != null },
+        )
+        _state.update { it.copy(dataSourceResults = results) }
+      } finally {
+        _state.update { it.copy(dataSourceChecking = false) }
       }
-      val today = ZonedDateTime.now().withZoneSameInstant(SHANGHAI_ZONE).toLocalDate()
-      val navCode = _state.value.entries.firstOrNull()?.fund?.code ?: "000001.OF"
-      val etfCode = _state.value.entries.firstOrNull { it.fund.kind == FundKind.Etf }?.fund?.code ?: "510300.SH"
-      val results = mutableListOf<ApiPermissionResult>()
-      results += probe("正式净值 fund_nav") { client.fundNav(token, navCode, today.minusDays(10), today) }
-      results += probe("交易日历 trade_cal") { client.tradeCalendar(token, today, today.plusDays(7)) }
-      results += probe("ETF 行情 rt_etf_k") { client.etfQuote(token, etfCode) }
-      _state.value = _state.value.copy(permissionChecking = false, permissionResults = results)
     }
   }
 
-  private suspend fun probe(label: String, block: suspend () -> Any): ApiPermissionResult =
+  private suspend fun probe(label: String, block: suspend () -> Boolean): DataSourceResult =
     try {
-      val data = block()
-      val empty = data is Collection<*> && data.isEmpty()
-      ApiPermissionResult(label, true, if (empty) "可用（区间内无记录）" else "可用")
-    } catch (error: TushareException) {
-      ApiPermissionResult(label, false, permissionDetail(error))
+      val available = block()
+      DataSourceResult(label, available, if (available) "可用" else "暂无数据")
+    } catch (error: CancellationException) {
+      throw error
     } catch (error: Exception) {
-      ApiPermissionResult(label, false, error.message ?: "请求失败")
+      DataSourceResult(label, false, "请求失败")
     }
-
-  private fun permissionDetail(error: TushareException): String {
-    val message = error.message.orEmpty()
-    return when {
-      error.code == 2002 || message.contains("权限") -> "无权限或积分不足"
-      message.contains("频率") || message.contains("每分钟") -> "触发频率限制"
-      else -> message.ifBlank { "接口错误 ${error.code}" }
-    }
-  }
 
   // ---------------------------------------------------------------- 刷新
 
   private suspend fun refresh(manual: Boolean, onlyCodes: Set<String> = emptySet()) {
-    if (refreshMutex.isLocked) {
+    if (onlyCodes.isEmpty() && refreshMutex.isLocked) {
       if (manual) notify("正在检查，请稍候")
       return
     }
     refreshMutex.withLock {
-      val token = tokenStore.load()
-      if (token == null) {
-        if (manual) notify("请先在设置中填写 Tushare Token")
+      if (_state.value.entries.isEmpty()) {
+        if (manual) notify("请先添加自选基金")
         return
       }
       val now = clock()
       val zoned = Instant.ofEpochMilli(now).atZone(SHANGHAI_ZONE)
-      _state.value = _state.value.copy(refreshing = true)
+      _state.update { it.copy(refreshing = true) }
       try {
-        val calendar = ensureCalendar(token, zoned)
+        val calendar = ensureCalendar(zoned)
         val snapshot = _state.value
         val entriesByCode = snapshot.entries.associateBy { it.fund.code }
         val targets =
@@ -268,33 +320,33 @@ class FundRepository(
           updateCalendarKnown(calendar, zoned)
           return
         }
-        var entries = snapshot.entries
         var succeeded = 0
         var failed = 0
         for (target in targets) {
-          val entry = entries.firstOrNull { it.fund.code == target.code } ?: continue
+          val entry = _state.value.entries.firstOrNull { it.fund.code == target.code } ?: continue
           val existing = if (target.kind == QuoteKind.Nav) entry.nav else entry.quote
           if (!manual && isWithinMergeWindow(now, existing)) continue
           val outcome =
             try {
-              fetchTarget(token, target, now)
+              fetchTarget(target, now)
+            } catch (error: CancellationException) {
+              throw error
             } catch (error: Exception) {
               FetchOutcome(record = null, error = error.message ?: "检查失败")
             }
-          entries =
-            entries.map { current ->
+          val entries =
+            _state.value.entries.map { current ->
               if (current.fund.code != target.code) current
               else applyOutcome(current, target, outcome, now)
             }
           if (outcome.record != null) succeeded++ else failed++
           store.saveEntries(entries)
-          _state.value = _state.value.copy(entries = entries)
+          _state.update { it.copy(entries = entries) }
         }
-        val finalState = _state.value
-        _state.value =
+        val lastSuccess = clock().takeIf { succeeded > 0 }
+        _state.update { finalState ->
           finalState.copy(
-            entries = entries,
-            lastRefreshAtMs = if (succeeded > 0) clock() else finalState.lastRefreshAtMs,
+            lastRefreshAtMs = lastSuccess ?: finalState.lastRefreshAtMs,
             calendarTodayKnown = calendar.days[zoned.toLocalDate().toString()] != null,
             notice =
               when {
@@ -304,26 +356,26 @@ class FundRepository(
                 else -> finalState.notice
               },
           )
+        }
       } finally {
-        _state.value = _state.value.copy(refreshing = false)
+        _state.update { it.copy(refreshing = false) }
       }
     }
   }
 
   private class FetchOutcome(val record: QuoteRecord?, val error: String? = null)
 
-  private suspend fun fetchTarget(token: String, target: RefreshTarget, nowMs: Long): FetchOutcome {
+  private suspend fun fetchTarget(target: RefreshTarget, nowMs: Long): FetchOutcome {
     val code = target.code
     return when (target.kind) {
       QuoteKind.Nav -> {
         val today = Instant.ofEpochMilli(nowMs).atZone(SHANGHAI_ZONE).toLocalDate()
-        val rows = client.fundNav(token, code, today.minusDays(35), today)
+        val rows = client.fundNav(code, today.minusDays(35), today)
         if (rows.isEmpty()) FetchOutcome(record = null, error = "未返回净值")
         else FetchOutcome(record = NavCalculator.record(rows, target.targetNavDate, nowMs))
       }
       QuoteKind.Etf -> {
-        val rows = client.etfQuote(token, code)
-        val row = rows.firstOrNull() ?: return FetchOutcome(null, "未返回场内行情")
+        val row = client.etfQuote(code) ?: return FetchOutcome(null, "未返回场内行情")
         FetchOutcome(record = EtfCalculator.record(row.close, row.preClose, row.tradeTime, nowMs))
       }
     }
@@ -357,15 +409,18 @@ class FundRepository(
   private fun isWithinMergeWindow(nowMs: Long, record: QuoteRecord?): Boolean =
     record?.lastCheckedAtMs?.let { nowMs - it in 0 until MERGE_WINDOW_MS } ?: false
 
-  private suspend fun ensureCalendar(token: String, zoned: ZonedDateTime): TradingCalendar {
+  private suspend fun ensureCalendar(zoned: ZonedDateTime): TradingCalendar {
     val today = zoned.toLocalDate()
     val cached = store.loadCalendar()
     if (cached != null && coversCalendar(cached, today)) return cached
     return try {
-      val days = client.tradeCalendar(token, today.minusDays(5), today.plusDays(30))
+      val days = client.tradeCalendar(today.minusDays(5), today.plusDays(30))
+      if (today !in days) return cached ?: TradingCalendar()
       val calendar = TradingCalendar(days.mapKeys { it.key.toString() }, clock())
       store.saveCalendar(calendar)
       calendar
+    } catch (error: CancellationException) {
+      throw error
     } catch (error: Exception) {
       cached ?: TradingCalendar()
     }
@@ -376,7 +431,7 @@ class FundRepository(
       calendar.days.containsKey(today.plusDays(7).toString())
 
   private fun updateCalendarKnown(calendar: TradingCalendar, zoned: ZonedDateTime) {
-    _state.value = _state.value.copy(calendarTodayKnown = calendar.days[zoned.toLocalDate().toString()] != null)
+    _state.update { it.copy(calendarTodayKnown = calendar.days[zoned.toLocalDate().toString()] != null) }
   }
 
   // ---------------------------------------------------------------- 持久化与状态
@@ -387,7 +442,11 @@ class FundRepository(
     return FundAppState(
       entries = entries,
       mode = store.loadMode(),
-      tokenConfigured = tokenStore.hasToken(),
+      holdings = entries.associate { it.fund.code to store.loadHoldings(it.fund.code) },
+      profitHistory = entries.mapNotNull { entry ->
+        val code = entry.fund.code
+        store.loadProfitHistory(code)?.let { code to it }
+      }.toMap(),
       lastRefreshAtMs = store.lastRefreshAtMs(),
       calendarTodayKnown =
         calendar?.days?.containsKey(
@@ -399,19 +458,14 @@ class FundRepository(
   private fun persist(entries: List<FundEntry>) {
     val funds = entries.map { it.fund }
     store.saveWatchlistAndEntries(funds, entries)
-    _state.value = _state.value.copy(entries = entries)
-  }
-
-  private fun persistQuietly(entries: List<FundEntry>, previous: FundAppState) {
-    store.saveWatchlistAndEntries(entries.map { it.fund }, entries)
-    _state.value = previous.copy(entries = entries)
+    _state.update { it.copy(entries = entries) }
   }
 
   private fun seedDemoEntries() {
     demoSeeded = true
     val demos = demoEntries(clock())
     store.saveWatchlistAndEntries(demos.map { it.fund }, demos)
-    _state.value = _state.value.copy(entries = store.reconcileEntries(demos.map { it.fund }, demos))
+    _state.update { it.copy(entries = store.reconcileEntries(demos.map { entry -> entry.fund }, demos)) }
   }
 
   private fun demoEntries(now: Long): List<FundEntry> {
@@ -441,5 +495,6 @@ class FundRepository(
 
   companion object {
     private const val MERGE_WINDOW_MS = 5 * 60_000L
+    private const val PROFIT_REFRESH_MS = 30 * 60_000L
   }
 }

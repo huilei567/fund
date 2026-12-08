@@ -1,0 +1,171 @@
+[CmdletBinding()]
+param([switch]$Check)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$android = Join-Path $root 'android-app'
+$band = Join-Path $root 'band-app'
+$localConfig = Join-Path $android 'local.properties'
+$certificatePath = Join-Path $band 'sign\release\certificate.pem'
+$privateKeyPath = Join-Path $band 'sign\release\private.pem'
+$sdkLibrary = Join-Path $android 'app\libs\xms-wearable-lib_1.4_release.aar'
+
+function Invoke-Build([string]$Executable, [string[]]$BuildArguments) {
+  & $Executable @BuildArguments
+  if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $Executable -Leaf) failed (exit $LASTEXITCODE)." }
+}
+
+foreach ($file in @($localConfig, $certificatePath, $privateKeyPath, $sdkLibrary)) {
+  if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required build file is missing: $file" }
+}
+
+$properties = Get-Content -LiteralPath $localConfig
+function Get-BuildProperty([string]$Name) {
+  $prefix = '^\s*' + [regex]::Escape($Name) + '\s*='
+  $line = $properties | Where-Object { $_ -match $prefix } | Select-Object -Last 1
+  if ($line) { ($line -split '=', 2)[1].Trim() -replace '\\([\\:= ])', '$1' }
+}
+
+foreach ($name in @('fundBandStoreFile', 'fundBandStorePassword', 'fundBandKeyAlias', 'fundBandKeyPassword')) {
+  if (-not (Get-BuildProperty $name)) { throw "Set $name in android-app/local.properties." }
+}
+$store = Get-BuildProperty 'fundBandStoreFile'
+if (![IO.Path]::IsPathRooted($store)) { $store = Join-Path $android $store }
+if (!(Test-Path -LiteralPath $store -PathType Leaf)) { throw 'The Android signing keystore does not exist.' }
+
+$sdk = Get-BuildProperty 'sdk.dir'
+if (!$sdk) { $sdk = $env:ANDROID_HOME }
+if (!$sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+if (!$sdk) { $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+$buildTools = Join-Path $sdk 'build-tools'
+$apksigner = Get-ChildItem -LiteralPath $buildTools -Directory -ErrorAction SilentlyContinue |
+  Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'apksigner.bat') -PathType Leaf } |
+  Sort-Object { [version]($_.Name -replace '-.*$', '') } -Descending |
+  Select-Object -First 1 -ExpandProperty FullName
+if (!$apksigner) { throw 'Android SDK Build-Tools and apksigner are required. Check sdk.dir or ANDROID_HOME.' }
+$apksigner = Join-Path $apksigner 'apksigner.bat'
+
+$npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+$java = Get-Command java.exe -ErrorAction SilentlyContinue
+$javaHomes = @($env:JAVA_HOME)
+if ($java) { $javaHomes += Split-Path (Split-Path $java.Source) }
+$studio = Get-ItemProperty -Path 'HKCU:\SOFTWARE\Android Studio', 'HKLM:\SOFTWARE\Android Studio' -ErrorAction SilentlyContinue |
+  Where-Object Path | Select-Object -First 1 -ExpandProperty Path
+$studioJava = if ($studio -and (Test-Path -LiteralPath (Join-Path $studio 'jbr\bin\java.exe'))) {
+  Join-Path $studio 'jbr'
+}
+$javaHomes = @($javaHomes | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'bin\java.exe')) } | Select-Object -Unique)
+if (!$javaHomes.Count -and !$studioJava) { throw 'Install a JDK or set JAVA_HOME.' }
+
+$gradle = Join-Path $android 'gradlew.bat'
+$cache = Join-Path $root '.temp_fund-build'
+$wrapper = Get-Content -LiteralPath (Join-Path $android 'gradle\wrapper\gradle-wrapper.properties') -Raw
+if ($wrapper -match 'gradle-([0-9.]+)-bin\.zip') {
+  $cachedGradle = Join-Path $cache "gradle-$($Matches[1])\bin\gradle.bat"
+  if (Test-Path -LiteralPath $cachedGradle -PathType Leaf) { $gradle = $cachedGradle }
+}
+
+$pem = Get-Content -LiteralPath $certificatePath -Raw
+if ($pem -notmatch '(?s)-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----') {
+  throw 'The hand-band signing certificate is not a PEM certificate.'
+}
+$certificate = [Convert]::FromBase64String($Matches[1])
+if ($Check) {
+  Write-Host "Build inputs found. Gradle: $gradle"
+  Write-Host "Android SDK: $sdk"
+  Write-Host 'Check completed without building.'
+  return
+}
+
+$manifest = Get-Content -LiteralPath (Join-Path $band 'src\manifest.json') -Raw | ConvertFrom-Json
+$rpkName = "$($manifest.package).release.$($manifest.versionName).rpk"
+$rpk = Join-Path $band "dist\$rpkName"
+$previousRpkTime = (Get-Item -LiteralPath $rpk -ErrorAction SilentlyContinue).LastWriteTimeUtc
+$previousEnv = @{}
+foreach ($name in @('JAVA_HOME', 'GRADLE_USER_HOME', 'NODE_OPTIONS')) {
+  $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+
+try {
+  if ($studioJava) {
+    $env:JAVA_HOME = $studioJava
+    $javaHomes += $studioJava
+  } elseif ($javaHomes.Count) {
+    $env:JAVA_HOME = $javaHomes[0]
+  }
+  if (!$env:GRADLE_USER_HOME -and (Test-Path -LiteralPath (Join-Path $cache 'gradle') -PathType Container)) {
+    $env:GRADLE_USER_HOME = Join-Path $cache 'gradle'
+  }
+  $gradleArgs = @(':app:assembleRelease', '--console=plain')
+  if ($javaHomes.Count) { $gradleArgs += '-Porg.gradle.java.installations.paths=' + ($javaHomes -join ',') }
+  Push-Location -LiteralPath $android
+  try { Invoke-Build $gradle $gradleArgs } finally { Pop-Location }
+
+  Push-Location -LiteralPath $band
+  try {
+    $env:NODE_OPTIONS = $null
+    $installed = Get-Item -LiteralPath 'node_modules\.package-lock.json' -ErrorAction SilentlyContinue
+    if (!$installed -or !(Test-Path -LiteralPath 'node_modules\.bin\aiot.cmd') -or
+        $installed.LastWriteTimeUtc -lt (Get-Item -LiteralPath 'package-lock.json').LastWriteTimeUtc) {
+      Invoke-Build $npm @('ci')
+    }
+    Invoke-Build $npm @('run', 'release')
+  } finally { Pop-Location }
+
+  $builtRpk = Get-Item -LiteralPath $rpk -ErrorAction SilentlyContinue
+  if (!$builtRpk -or ($previousRpkTime -and $builtRpk.LastWriteTimeUtc -le $previousRpkTime)) {
+    throw 'AIoT Toolkit did not produce a new release RPK. Check its build log.'
+  }
+
+  $apkDir = Join-Path $android 'app\build\outputs\apk\release'
+  $apkInfo = Get-Content -LiteralPath (Join-Path $apkDir 'output-metadata.json') -Raw | ConvertFrom-Json
+  $apkOutput = @($apkInfo.elements)
+  if ($apkInfo.applicationId -ne $manifest.package -or $apkInfo.variantName -ne 'release' -or $apkOutput.Count -ne 1) {
+    throw 'The Android release metadata does not match the band app.'
+  }
+  $apk = Join-Path $apkDir $apkOutput[0].outputFile
+  $verification = & $apksigner verify --print-certs $apk
+  if ($LASTEXITCODE -ne 0) { throw 'The Android APK signature is invalid.' }
+  $signerLine = $verification | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest: ' } | Select-Object -First 1
+  $hash = [Security.Cryptography.SHA256]::Create()
+  try { $expected = [BitConverter]::ToString($hash.ComputeHash($certificate)).Replace('-', '') } finally { $hash.Dispose() }
+  if (($signerLine -replace '^Signer #1 certificate SHA-256 digest: ', '') -ne $expected) {
+    throw 'The APK signer differs from the band release certificate.'
+  }
+
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead($rpk)
+  try {
+    foreach ($entry in 'manifest.json', 'META-INF/CERT', 'app.js', 'pages/index/index.js', 'pages/detail/detail.js') {
+      if (!$zip.GetEntry($entry)) { throw "The RPK is missing $entry." }
+    }
+    $reader = [IO.StreamReader]::new($zip.GetEntry('manifest.json').Open())
+    try { $rpkInfo = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    if ($rpkInfo.package -ne $apkInfo.applicationId -or $rpkInfo.versionName -ne $manifest.versionName) {
+      throw 'The RPK identity does not match the expected release.'
+    }
+  } finally { $zip.Dispose() }
+  $rpkHex = [BitConverter]::ToString([IO.File]::ReadAllBytes($rpk))
+  if (!$rpkHex.Contains([BitConverter]::ToString($certificate))) { throw 'The RPK does not include the band release certificate.' }
+
+  $dist = New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist')
+  if ($dist.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'dist must be a local project directory.' }
+  $release = New-Item -ItemType Directory -Path (Join-Path $dist.FullName (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+  $apkTarget = Join-Path $release.FullName "FundBand-Android-$($apkOutput[0].versionName).apk"
+  $rpkTarget = Join-Path $release.FullName "FundBand-Band-$($manifest.versionName).rpk"
+  try {
+    Copy-Item -LiteralPath $apk -Destination $apkTarget
+    Copy-Item -LiteralPath $rpk -Destination $rpkTarget
+  } catch {
+    Remove-Item -LiteralPath $apkTarget, $rpkTarget -ErrorAction SilentlyContinue
+    if (!(Get-ChildItem -LiteralPath $release.FullName -Force)) {
+      Remove-Item -LiteralPath $release.FullName -ErrorAction SilentlyContinue
+    }
+    throw
+  }
+  Write-Host 'Both release packages use the same signing certificate.'
+  $apkTarget
+  $rpkTarget
+} finally {
+  foreach ($name in $previousEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $previousEnv[$name]) }
+}

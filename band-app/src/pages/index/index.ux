@@ -1,13 +1,62 @@
 <template>
   <div class="page">
-    <text class="title">基金看板</text>
+    <div class="header">
+      <text class="back-action" if="{{screen === 'settings'}}" onclick="closeSettings">‹</text>
+      <text class="title">{{screenTitle}}</text>
+      <div class="header-action" onclick="manualRefresh">
+        <image class="action-icon" src="/common/refresh.png"></image>
+      </div>
+      <div class="header-action" if="{{screen !== 'settings'}}" onclick="openSettings">
+        <image class="action-icon" src="/common/settings.png"></image>
+      </div>
+    </div>
 
-    <div class="status-pill status-pill-{{statusTone}}" onclick="manualRefresh">
+    <div class="status-pill status-pill-{{statusTone}}">
       <text class="status-label">{{statusText}}</text>
       <text class="status-time" if="{{statusTimeText}}">{{statusTimeText}}</text>
     </div>
 
-    <div class="list" if="{{hasItems}}">
+    <div class="profit-panel" if="{{screen === 'profit'}}">
+      <div class="profit-scope" onclick="cycleProfitCode">
+        <text class="scope-name">{{scopeName}}</text>
+        <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
+      </div>
+      <div class="periods">
+        <text class="period {{profitPeriod === $item.id ? 'period-active' : ''}}"
+          for="{{periods}}" onclick="selectPeriod($item.id)">{{$item.label}}</text>
+      </div>
+      <div class="profit-card">
+        <div class="profit-empty" if="{{!profitView.hasRows}}">
+          <text class="empty-title profit-empty-text">暂无收益</text>
+          <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+        </div>
+        <div class="profit-data" if="{{profitView.hasRows}}">
+          <text class="profit-date">{{profitView.dateText}}</text>
+          <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
+          <div class="profit-chart">
+            <div class="zero-line"></div>
+            <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
+              for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
+              <div class="chart-half chart-upper">
+                <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up}}px;"></div>
+                <div class="bar-flat" if="{{$item.flat}}"></div>
+              </div>
+              <div class="chart-half">
+                <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down}}px;"></div>
+              </div>
+            </div>
+          </div>
+          <text class="profit-hint" if="{{!profitLastPage || profitStatus === 'loading'}}">{{profitHint}}</text>
+          <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
+            <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
+            <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
+            <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="list" if="{{screen === 'watchlist' && hasItems}}">
       <div class="row" for="{{items}}" onclick="openDetail($item.code)">
         <div class="row-main">
           <text class="row-name">{{$item.name}}</text>
@@ -21,14 +70,26 @@
       </div>
     </div>
 
-    <div class="empty" if="{{!hasItems}}">
+    <div class="empty" if="{{screen === 'watchlist' && !hasItems}}">
       <text class="empty-title">{{emptyTitle}}</text>
       <text class="empty-hint">{{emptyHint}}</text>
     </div>
 
-    <div class="footer">
-      <text class="footer-label">{{modeLabel}}</text>
-      <text class="footer-action" onclick="manualRefresh">刷新</text>
+    <div class="settings-card" if="{{screen === 'settings'}}">
+      <text class="settings-label">更新档位</text>
+      <text class="settings-value">{{modeLabel}}</text>
+      <text class="settings-note">在手机端设置档位、添加基金和维护份额。</text>
+    </div>
+
+    <div class="tabs" if="{{screen !== 'settings'}}">
+      <div class="tab {{screen === 'profit' ? 'tab-active' : ''}}" onclick="switchScreen('profit')">
+        <image class="tab-icon {{screen === 'profit' ? '' : 'tab-icon-muted'}}" src="/common/profit.png"></image>
+        <text class="tab-label {{screen === 'profit' ? 'tab-label-active' : ''}}">收益</text>
+      </div>
+      <div class="tab {{screen === 'watchlist' ? 'tab-active' : ''}}" onclick="switchScreen('watchlist')">
+        <image class="tab-icon {{screen === 'watchlist' ? '' : 'tab-icon-muted'}}" src="/common/watchlist.png"></image>
+        <text class="tab-label {{screen === 'watchlist' ? 'tab-label-active' : ''}}">自选</text>
+      </div>
     </div>
   </div>
 </template>
@@ -39,8 +100,9 @@ import storage from "@system.storage"
 import router from "@system.router"
 import fundState from "../../common/fund-state.cjs"
 
-const { sanitizeFundSnapshot, createListView, createEmptyView, formatAge } = fundState
+const { sanitizeFundSnapshot, sanitizeProfit, createProfitView, createListView, createEmptyView, formatAge } = fundState
 const CACHE_KEY = "fund-band-snapshot-v1"
+const PROFIT_CACHE_PREFIX = "fund-band-profit-"
 const DETAIL_KEY = "fund-selected-code"
 const REQUEST_TIMEOUT = 5000
 const RETRY_DELAY = 8000
@@ -60,11 +122,38 @@ function parseMessage(event) {
   return raw || {}
 }
 
+function connectionErrorLabel(code, fallback) {
+  switch (Number(code)) {
+    case 1001: return "未识别手机端"
+    case 1006: return "手机链路断开"
+    case 204: return "连接超时"
+    default: return fallback
+  }
+}
+
 export default {
   private: {
+    screen: "profit",
+    screenTitle: "收益",
+    previousScreen: "profit",
+    periods: [
+      { id: "year", label: "年" }, { id: "month", label: "月" },
+      { id: "week", label: "周" }, { id: "day", label: "日" }
+    ],
+    profitPeriod: "day",
+    profitCode: null,
+    profitPage: 0,
+    profitLastPage: 0,
+    profitStatus: "",
+    profitCodes: [],
+    profitData: null,
+    profitView: createProfitView(null),
+    profitHint: "等待手机同步",
+    scopeName: "自选合计",
     destroyed: false,
     visible: false,
     connected: false,
+    connectionCheckSequence: 0,
     refreshing: false,
     requestNonce: "",
     requestSequence: 0,
@@ -88,47 +177,88 @@ export default {
   onInit() {
     connection.onopen = () => {
       if (this.destroyed) return
+      this.connectionCheckSequence += 1
       this.connected = true
       if (this.visible) this.requestSnapshot(false)
     }
-    connection.onclose = () => {
-      if (this.destroyed) return
-      this.connected = false
-      this.finishRequest()
-      this.showStatus("离线", "danger")
-    }
-    connection.onerror = (error) => {
-      if (this.destroyed) return
-      this.connected = false
-      this.finishRequest()
-      this.showStatus(error && error.code === 1001 ? "需重新授权" : "离线", "danger")
-    }
+    connection.onclose = (event) => this.handleLinkFailure(event && event.code, "手机链路断开")
+    connection.onerror = (error) => this.handleLinkFailure(error && error.code, "链路状态异常")
     connection.onmessage = (event) => this.handleMessage(parseMessage(event))
     this.loadCache()
+    this.loadProfitCache()
   },
 
   onShow() {
     if (this.destroyed) return
+    const shortcutCode = this.$app.$def.profitShortcutCode
+    if (shortcutCode) {
+      this.$app.$def.profitShortcutCode = ""
+      this.switchScreen("profit")
+      this.profitCode = shortcutCode
+      this.profitPage = 0
+      this.profitLastPage = 0
+      this.updateScopeName()
+      this.changeProfitQuery()
+    }
     this.visible = true
     this.startFreshnessTimer()
     this.startPollTimer()
+    this.checkConnection(false)
+  },
+
+  checkConnection(manual) {
+    const sequence = ++this.connectionCheckSequence
+    const isCurrent = () => !this.destroyed && this.visible && sequence === this.connectionCheckSequence
+    const unavailable = (code) => {
+      if (!isCurrent()) return
+      this.connected = false
+      const fallback = connectionErrorLabel(code, "等待手机连接")
+      if (!manual || typeof connection.diagnosis !== "function") {
+        this.showStatus(fallback, "danger")
+        return
+      }
+      this.showStatus("检查连接中", "warning")
+      connection.diagnosis({
+        timeout: 5000,
+        success: (result) => {
+          if (!isCurrent()) return
+          if (result.status === 0) {
+            this.connected = true
+            this.requestSnapshot(manual)
+          } else {
+            this.showStatus(connectionErrorLabel(result.status, fallback), "danger")
+          }
+        },
+        fail: (error, sdkCode) => {
+          if (isCurrent()) this.showStatus(connectionErrorLabel(sdkCode || (error && error.code), fallback), "danger")
+        }
+      })
+    }
     connection.getReadyState({
       success: (result) => {
-        if (this.destroyed || !this.visible) return
-        this.connected = result.status === 1
-        if (this.connected) this.requestSnapshot(false)
-        else this.showStatus("等待手机", "danger")
+        if (!isCurrent()) return
+        if (result.status === 1) {
+          this.connected = true
+          this.requestSnapshot(manual)
+        } else {
+          unavailable()
+        }
       },
-      fail: () => {
-        if (this.destroyed || !this.visible) return
-        this.connected = false
-        this.showStatus("离线", "danger")
-      }
+      fail: (error, code) => unavailable(code || (error && error.code))
     })
+  },
+
+  handleLinkFailure(code, fallback) {
+    if (this.destroyed) return
+    this.connectionCheckSequence += 1
+    this.connected = false
+    this.finishRequest()
+    this.showStatus(connectionErrorLabel(code, fallback), "danger")
   },
 
   onHide() {
     this.visible = false
+    this.connectionCheckSequence += 1
     this.stopPollTimer()
     this.stopFreshnessTimer()
     this.clearRetryTimer()
@@ -149,24 +279,25 @@ export default {
       key: CACHE_KEY,
       default: "",
       success: (value) => {
-        if (this.destroyed || !value) {
+        if (this.destroyed || this.lastSnapshotAtMs) return
+        if (!value) {
           this.applyEmpty()
-          this.showStatus("暂无数据", "warning")
+          if (this.statusText === "读取中") this.showStatus("暂无数据", "warning")
           return
         }
         try {
           const snapshot = sanitizeFundSnapshot(JSON.parse(value))
           this.applySnapshot(snapshot, false)
-          this.showStatus("缓存", "warning")
+          if (this.statusText === "读取中") this.showStatus("缓存", "warning")
         } catch (error) {
           this.applyEmpty()
-          this.showStatus("数据异常", "danger")
+          if (this.statusText === "读取中") this.showStatus("缓存数据异常", "danger")
         }
       },
       fail: () => {
-        if (this.destroyed) return
+        if (this.destroyed || this.lastSnapshotAtMs) return
         this.applyEmpty()
-        this.showStatus("缓存不可用", "warning")
+        if (this.statusText === "读取中") this.showStatus("缓存不可用", "warning")
       }
     })
   },
@@ -187,6 +318,7 @@ export default {
     this.modeLabel = view.modeLabel
     this.emptyTitle = "暂无数据"
     this.emptyHint = "手机自选为空，打开手机添加基金"
+    this.updateScopeName()
     if (fresh) {
       this.lastSnapshotAtMs = Date.now()
       this.snapshotStatusText = "已同步"
@@ -201,28 +333,32 @@ export default {
     this.requestNonce = "fund-" + Date.now() + "-" + this.requestSequence
     const nonce = this.requestNonce
     this.clearRetryTimer()
-    if (!this.hasItems) this.showStatus("同步中", "warning")
+    if (!this.hasItems || manual) this.showStatus("同步中", "warning")
+    const data = { type: "fund_request", version: 1, nonce: nonce, refresh: !!manual }
+    if (this.screen === "profit") {
+      data.profitPeriod = this.profitPeriod
+      data.profitCode = this.profitCode
+      data.profitPage = this.profitPage
+    }
 
+    let sent = false
+    this.timeoutTimer = setTimeout(() => {
+      if (this.destroyed || this.requestNonce !== nonce) return
+      this.handleLinkFailure(undefined, sent ? "手机未回传" : "发送超时")
+    }, REQUEST_TIMEOUT)
     connection.send({
-      data: { type: "fund_request", version: 1, nonce: nonce, refresh: !!manual },
-      success: () => {
-        if (this.destroyed || !this.visible || !this.refreshing || this.requestNonce !== nonce) return
-        this.timeoutTimer = setTimeout(() => {
-          if (this.destroyed || !this.refreshing || this.requestNonce !== nonce) return
-          this.finishRequest()
-          this.showStatus("同步超时", "danger")
-        }, REQUEST_TIMEOUT)
-      },
-      fail: () => {
+      data: data,
+      success: () => { sent = true },
+      fail: (error, code) => {
         if (this.destroyed || !this.visible || this.requestNonce !== nonce) return
-        this.finishRequest()
-        this.showStatus("离线", "danger")
+        this.handleLinkFailure(code || (error && error.code), "请求发送失败")
       }
     })
   },
 
   manualRefresh() {
-    this.requestSnapshot(true)
+    if (this.connected) this.requestSnapshot(true)
+    else this.checkConnection(true)
   },
 
   finishRequest() {
@@ -235,19 +371,33 @@ export default {
   handleMessage(message) {
     if (this.destroyed || !this.requestNonce || !message || message.nonce !== this.requestNonce) return
     this.finishRequest()
-    if (message.type !== "fund_snapshot") return
+    if (message.type !== "fund_snapshot") {
+      this.showStatus("同步数据异常", "danger")
+      return
+    }
     let snapshot = null
     try {
       snapshot = sanitizeFundSnapshot(message)
       this.applySnapshot(snapshot, true)
       storage.set({ key: CACHE_KEY, value: JSON.stringify(message) })
+      if (this.screen === "profit") {
+        const data = snapshot.profit
+        if (data && data.period === this.profitPeriod && data.code === this.profitCode) {
+          this.applyProfit(data)
+          if (data.status !== "loading") storage.set({ key: this.profitCacheKey(), value: JSON.stringify(data) })
+        } else if (!data) {
+          this.profitHint = "更新手机端后可同步收益"
+        }
+      }
     } catch (error) {
       this.showStatus("数据异常", "danger")
       return
     }
-    if (snapshot.refreshing) {
+    if (snapshot.refreshing || (snapshot.profit && snapshot.profit.status === "loading")) {
       this.showStatus("检查中", "warning")
       this.scheduleRetry()
+    } else if (snapshot.profit && snapshot.profit.status === "partial") {
+      this.showStatus("部分数据", "warning")
     } else {
       this.showStatus("已同步", "healthy")
     }
@@ -309,14 +459,119 @@ export default {
   startPollTimer() {
     this.stopPollTimer()
     this.pollTimer = setInterval(() => {
-      if (this.destroyed || !this.visible || !this.connected) return
-      this.requestSnapshot(false)
+      if (this.destroyed || !this.visible) return
+      if (this.connected) this.requestSnapshot(false)
+      else this.checkConnection(false)
     }, POLL_INTERVAL)
   },
 
   stopPollTimer() {
     if (this.pollTimer) clearInterval(this.pollTimer)
     this.pollTimer = null
+  },
+
+  switchScreen(screen) {
+    if (this.screen === screen) return
+    this.finishRequest()
+    this.clearRetryTimer()
+    this.screen = screen
+    this.screenTitle = screen === "profit" ? "收益" : screen === "watchlist" ? "自选" : "设置"
+    if (screen !== "settings") this.requestSnapshot(false)
+  },
+
+  openSettings() {
+    this.previousScreen = this.screen
+    this.switchScreen("settings")
+  },
+
+  closeSettings() {
+    this.switchScreen(this.previousScreen)
+  },
+
+  profitCacheKey() {
+    return PROFIT_CACHE_PREFIX + this.profitPeriod + "-" + (this.profitCode || "all") + "-" + this.profitPage
+  },
+
+  loadProfitCache() {
+    const key = this.profitCacheKey()
+    storage.get({
+      key: key,
+      default: "",
+      success: (value) => {
+        if (this.destroyed || !value || this.profitData || this.profitCacheKey() !== key) return
+        try {
+          const data = sanitizeProfit(JSON.parse(value))
+          if (data.period === this.profitPeriod && data.code === this.profitCode && data.page === this.profitPage) this.applyProfit(data)
+        } catch (error) {
+          this.profitHint = "等待手机重新同步"
+        }
+      }
+    })
+  },
+
+  updateScopeName() {
+    const fund = this.items.find((item) => item.code === this.profitCode)
+    this.scopeName = fund ? fund.name : this.profitCode || "自选合计"
+  },
+
+  applyProfit(data) {
+    this.profitCodes = data.codes
+    this.profitPage = data.page
+    this.profitLastPage = data.lastPage
+    this.profitStatus = data.status
+    if (data.status !== "loading" || data.rows.length || !this.profitView.hasRows) {
+      this.profitData = data
+      this.profitView = createProfitView(data, this.profitView.date)
+    }
+    this.profitHint = data.status === "loading" ? "正在同步收益"
+      : data.status === "partial" ? "部分历史行情未更新"
+        : this.profitView.hasRows ? "点柱子查看日期与金额"
+          : data.codes.length ? "这个范围没有收益记录" : "请在手机端录入份额"
+  },
+
+  selectProfitBar(date) {
+    this.profitView = createProfitView(this.profitData, date)
+  },
+
+  selectPeriod(period) {
+    if (period === this.profitPeriod) return
+    this.profitPeriod = period
+    this.profitPage = 0
+    this.profitLastPage = 0
+    this.changeProfitQuery()
+  },
+
+  cycleProfitCode() {
+    if (!this.profitCodes.length) return
+    const options = [null].concat(this.profitCodes)
+    this.profitCode = options[(options.indexOf(this.profitCode) + 1) % options.length]
+    this.profitPage = 0
+    this.profitLastPage = 0
+    this.updateScopeName()
+    this.changeProfitQuery()
+  },
+
+  changeProfitQuery() {
+    this.finishRequest()
+    this.clearRetryTimer()
+    this.profitData = null
+    this.profitStatus = ""
+    this.profitView = createProfitView(null)
+    this.profitHint = this.connected ? "正在同步收益" : "等待手机同步"
+    this.loadProfitCache()
+    this.requestSnapshot(false)
+  },
+
+  pageOlder() {
+    if (this.profitPage >= this.profitLastPage) return
+    this.profitPage += 1
+    this.changeProfitQuery()
+  },
+
+  pageNewer() {
+    if (this.profitPage <= 0) return
+    this.profitPage -= 1
+    this.changeProfitQuery()
   },
 
   openDetail(code) {
@@ -335,29 +590,58 @@ export default {
 .page {
   width: 212px;
   height: 520px;
-  background-color: #0d1012;
+  background-color: #eaf0f3;
   position: relative;
 }
 
-.title {
+.header {
   position: absolute;
-  top: 40px;
-  left: 16px;
-  width: 180px;
-  height: 28px;
-  color: #f7f8f9;
-  font-size: 20px;
+  top: 44px;
+  left: 22px;
+  width: 168px;
+  height: 38px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.title {
+  flex: 1;
+  color: #20262a;
+  font-size: 19px;
   font-weight: bold;
-  line-height: 28px;
+}
+
+.header-action, .back-action {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: #f8fbfb;
+  align-items: center;
+  justify-content: center;
+}
+
+.header-action {
+  margin-left: 6px;
+}
+
+.action-icon {
+  width: 19px;
+  height: 19px;
+}
+
+.back-action {
+  color: #176faf;
+  font-size: 25px;
+  margin-right: 8px;
   text-align: center;
 }
 
 .status-pill {
   position: absolute;
-  top: 74px;
+  top: 92px;
   left: 47px;
   width: 118px;
-  height: 28px;
+  height: 25px;
   border-width: 1px;
   border-style: solid;
   border-radius: 14px;
@@ -367,24 +651,24 @@ export default {
 }
 
 .status-pill-healthy {
-  background-color: #0b2a25;
-  border-color: #278f76;
+  background-color: #e0f1e9;
+  border-color: #9fcdb6;
 }
 
 .status-pill-warning {
-  background-color: #382c13;
-  border-color: #a7832a;
+  background-color: #fff3d8;
+  border-color: #e4ca92;
 }
 
 .status-pill-danger {
-  background-color: #3a191b;
-  border-color: #c75e50;
+  background-color: #fbe8e7;
+  border-color: #e0aaa5;
 }
 
 .status-label,
 .status-time {
-  color: #f4fbf8;
-  font-size: 14px;
+  color: #26394b;
+  font-size: 12px;
   font-weight: bold;
 }
 
@@ -394,7 +678,7 @@ export default {
 
 .list {
   position: absolute;
-  top: 112px;
+  top: 132px;
   left: 16px;
   width: 180px;
   flex-direction: column;
@@ -403,7 +687,7 @@ export default {
 .row {
   position: relative;
   width: 180px;
-  height: 62px;
+  height: 54px;
   flex-direction: row;
   align-items: center;
 }
@@ -417,7 +701,7 @@ export default {
 .row-name {
   width: 112px;
   height: 22px;
-  color: #f7f8f9;
+  color: #20262a;
   font-size: 16px;
   font-weight: bold;
   line-height: 22px;
@@ -429,7 +713,7 @@ export default {
   width: 112px;
   height: 16px;
   margin-top: 1px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 11px;
   line-height: 16px;
   lines: 1;
@@ -461,27 +745,27 @@ export default {
 }
 
 .row-status-warning {
-  color: #ffd05e;
+  color: #835700;
 }
 
 .row-status-danger {
-  color: #ff7e7e;
+  color: #c5423e;
 }
 
 .text-tone-up {
-  color: #ff7e7e;
+  color: #c5423e;
 }
 
 .text-tone-down {
-  color: #59ddb8;
+  color: #198052;
 }
 
 .text-tone-flat {
-  color: #d7dee0;
+  color: #20262a;
 }
 
 .text-tone-unknown {
-  color: #8f9b9f;
+  color: #52616d;
 }
 
 .row-divider {
@@ -490,7 +774,7 @@ export default {
   left: 0;
   width: 180px;
   height: 1px;
-  background-color: #232c31;
+  background-color: #d6e0e7;
 }
 
 .empty {
@@ -505,7 +789,7 @@ export default {
 .empty-title {
   width: 180px;
   height: 26px;
-  color: #f7f8f9;
+  color: #20262a;
   font-size: 18px;
   font-weight: bold;
   text-align: center;
@@ -513,37 +797,273 @@ export default {
 
 .empty-hint {
   width: 180px;
-  height: 20px;
+  height: 36px;
   margin-top: 6px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 12px;
   text-align: center;
   lines: 2;
 }
 
-.footer {
+.tabs {
   position: absolute;
-  top: 448px;
+  top: 432px;
   left: 26px;
   width: 160px;
-  height: 24px;
+  height: 43px;
+  padding: 3px;
+  border-radius: 22px;
+  background-color: #f8fbfb;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #ffffff;
+  flex-direction: row;
+  align-items: center;
+}
+
+.period {
+  flex: 1;
+  color: #68747d;
+  text-align: center;
+  font-weight: bold;
+}
+
+.tab {
+  flex: 1;
+  height: 36px;
+  border-radius: 18px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab-active {
+  background-color: #f9fbfb;
+  box-shadow: 0px 1px 3px 0px rgba(42, 70, 88, 0.18);
+}
+
+.tab-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+}
+
+.tab-icon-muted {
+  opacity: 0.55;
+}
+
+.tab-label {
+  color: #68747d;
+  font-size: 15px;
+}
+
+.tab-label-active, .period-active {
+  color: #176faf;
+}
+
+.profit-panel, .settings-card {
+  position: absolute;
+  top: 132px;
+  left: 16px;
+  width: 180px;
+  flex-direction: column;
+}
+
+.profit-scope, .periods {
+  width: 180px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.profit-scope {
+  justify-content: space-between;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 14px;
+  background-color: #f8fbfb;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #bfcdd6;
+}
+
+.scope-name {
+  width: 138px;
+  color: #176faf;
+  font-size: 14px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.scope-next {
+  color: #176faf;
+  font-size: 20px;
+}
+
+.periods {
+  margin-top: 7px;
+  margin-bottom: 7px;
+  border-radius: 18px;
+}
+
+.period {
+  height: 29px;
+  line-height: 29px;
+  border-radius: 14px;
+  margin-left: 2px;
+  margin-right: 2px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #bbc9d3;
+  font-size: 13px;
+}
+
+.period-active {
+  background-color: #e1eef8;
+  border-color: #a4c4de;
+}
+
+.profit-card, .settings-card {
+  border-radius: 18px;
+  padding: 10px;
+  background-color: #ffffff;
+}
+
+.profit-card {
+  width: 180px;
+  height: 204px;
+}
+
+.profit-empty, .profit-data {
+  width: 160px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.profit-empty {
+  justify-content: center;
+}
+
+.profit-empty-text {
+  width: 160px;
+}
+
+.profit-date, .profit-hint, .settings-note {
+  color: #52616d;
+  font-size: 12px;
+  lines: 2;
+}
+
+.profit-value {
+  width: 160px;
+  height: 35px;
+  font-size: 22px;
+  font-weight: bold;
+  lines: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+.profit-chart {
+  position: relative;
+  width: 160px;
+  height: 82px;
+  flex-direction: row;
+  margin-top: 5px;
+  margin-bottom: 6px;
+}
+
+.zero-line {
+  position: absolute;
+  top: 41px;
+  left: 0px;
+  width: 160px;
+  height: 1px;
+  background-color: #98aab9;
+}
+
+.chart-column, .chart-half {
+  flex-direction: column;
+  align-items: center;
+}
+
+.chart-column {
+  flex: 1;
+  height: 82px;
+}
+
+.chart-selected {
+  border-radius: 5px;
+  background-color: #e3eef8;
+}
+
+.chart-half {
+  width: 14px;
+  height: 41px;
+}
+
+.chart-upper {
+  justify-content: flex-end;
+}
+
+.bar-up, .bar-down, .bar-flat {
+  width: 12px;
+  border-radius: 2px;
+}
+
+.bar-up {
+  background-color: #c5423e;
+}
+
+.bar-down {
+  background-color: #198052;
+}
+
+.bar-flat {
+  height: 1px;
+  background-color: #52616d;
+}
+
+.profit-pages {
+  width: 160px;
+  height: 28px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
 }
 
-.footer-label {
-  color: #8f9b9f;
+.page-action, .page-index {
+  color: #36516a;
   font-size: 12px;
+  text-align: center;
 }
 
-.footer-action {
-  width: 48px;
-  height: 24px;
-  color: #91c7f0;
+.page-action {
+  color: #176faf;
+  width: 42px;
+  height: 28px;
+  line-height: 28px;
+}
+
+.page-disabled {
+  color: #84939f;
+}
+
+.settings-card {
+  padding: 14px;
+}
+
+.settings-label {
+  color: #52616d;
   font-size: 13px;
+}
+
+.settings-value {
+  margin-top: 6px;
+  margin-bottom: 10px;
+  color: #20262a;
+  font-size: 18px;
   font-weight: bold;
-  line-height: 24px;
-  text-align: right;
 }
 </style>

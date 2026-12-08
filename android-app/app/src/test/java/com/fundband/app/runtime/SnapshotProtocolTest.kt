@@ -3,6 +3,10 @@ package com.fundband.app.runtime
 import com.fundband.app.data.FundAppState
 import com.fundband.app.data.FundEntry
 import com.fundband.app.data.FundKind
+import com.fundband.app.data.HoldingRecord
+import com.fundband.app.data.ProfitHistory
+import com.fundband.app.data.ProfitPeriod
+import com.fundband.app.data.ProfitPrice
 import com.fundband.app.data.QuoteRecord
 import com.fundband.app.data.QuoteStatus
 import com.fundband.app.data.SelectedFund
@@ -15,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class SnapshotProtocolTest {
   private val state =
@@ -29,7 +34,6 @@ class SnapshotProtocolTest {
           FundEntry(fund = SelectedFund("000001.OF", "华夏成长", FundKind.OpenEnd)),
         ),
       mode = UpdateMode.EtfHourly,
-      tokenConfigured = true,
     )
 
   @Test
@@ -38,6 +42,7 @@ class SnapshotProtocolTest {
     val root = Json.parseToJsonElement(payload).jsonObject
     assertEquals("fund_snapshot", root["type"]?.jsonPrimitive?.content)
     assertEquals("1", root["version"]?.jsonPrimitive?.content)
+    assertNull(root["profit"])
     assertEquals("nonce-1", root["nonce"]?.jsonPrimitive?.content)
     assertEquals("true", root["refreshing"]?.jsonPrimitive?.content)
     assertEquals("etf_hourly", root["mode"]?.jsonPrimitive?.content)
@@ -71,6 +76,43 @@ class SnapshotProtocolTest {
     assertNull(FundSnapshotProtocol.parseRequest("""{"type":"fund_request","version":1,"nonce":""}"""))
     assertNull(FundSnapshotProtocol.parseRequest("not json"))
     assertNull(FundSnapshotProtocol.parseRequest("""{"type":"fund_request","version":1,"nonce":"${"x".repeat(65)}"}"""))
+  }
+
+  @Test
+  fun `profit query extends legacy request without changing its version`() {
+    val raw = """{"type":"fund_request","version":1,"nonce":"abc","profitPeriod":"week","profitCode":"510300.SH","profitPage":1}"""
+    assertEquals(BandProfitQuery(ProfitPeriod.Week, "510300.SH", 1), FundSnapshotProtocol.parseRequest(raw)?.profit)
+    assertNull(FundSnapshotProtocol.parseRequest(raw.replace("week", "invalid")))
+    assertNull(FundSnapshotProtocol.parseRequest(raw.replace("510300.SH", "invalid")))
+    assertNull(FundSnapshotProtocol.parseRequest(raw.replace("\"profitPage\":1", "\"profitPage\":-1")))
+  }
+
+  @Test
+  fun `profit snapshots use the phone calculation and paginate without exposing holdings data`() {
+    val start = LocalDate.of(2026, 12, 1)
+    val prices = (0L..10L).map { ProfitPrice(start.plusDays(it).toString(), 1.0 + it / 8.0) }
+    val history = ProfitHistory(start.toString(), prices, 0)
+    val invested = state.copy(
+      holdings = mapOf(
+        "510300.SH" to listOf(HoldingRecord("2026-12-02", "100", "1.00")),
+        "000001.OF" to listOf(HoldingRecord("2026-12-02", "200")),
+      ),
+      profitHistory = mapOf("510300.SH" to history, "000001.OF" to history),
+    )
+    val aggregate = FundSnapshotProtocol.build(invested, "n", false, BandProfitQuery(ProfitPeriod.Day, null))
+    val root = Json.parseToJsonElement(aggregate).jsonObject
+    val profit = root["profit"]!!.jsonObject
+    assertEquals("2", root["version"]!!.jsonPrimitive.content)
+    assertEquals("ready", profit["status"]!!.jsonPrimitive.content)
+    assertEquals("1", profit["lastPage"]!!.jsonPrimitive.content)
+    assertEquals(8, profit["rows"]!!.jsonArray.size)
+    assertEquals("37.50", profit["rows"]!!.jsonArray.first().jsonObject["amount"]!!.jsonPrimitive.content)
+    assertTrue(!aggregate.contains("shares") && !aggregate.contains("cash"))
+
+    val older = FundSnapshotProtocol.build(invested, "n", false, BandProfitQuery(ProfitPeriod.Day, "510300.SH", 1))
+    val olderRows = Json.parseToJsonElement(older).jsonObject["profit"]!!.jsonObject["rows"]!!.jsonArray
+    assertEquals(listOf("12.50", "13.50"), olderRows.map { it.jsonObject["amount"]!!.jsonPrimitive.content })
+    assertEquals("2026-12-02", olderRows.last().jsonObject["date"]!!.jsonPrimitive.content)
   }
 
   @Test

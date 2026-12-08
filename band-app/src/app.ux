@@ -1,5 +1,6 @@
 <script>
 export default {
+  profitShortcutCode: "",
   onCreate() {
     console.log("app created")
   },

@@ -1,6 +1,7 @@
 .DS_Store
 /.local-signing/
 /.temp_*/
+/dist/
 /android-app/.gradle/
 /android-app/.idea/
 /android-app/.kotlin/

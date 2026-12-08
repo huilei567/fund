@@ -1,9 +1,7 @@
 package com.fundband.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,7 +19,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -44,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundAppState
+import com.fundband.app.data.UpdateMode
 import com.fundband.app.data.FundEntry
 import com.fundband.app.data.FundKind
 import com.fundband.app.data.MAX_SELECTED_FUNDS
@@ -56,14 +53,13 @@ private data class SyncLabel(val text: String, val color: androidx.compose.ui.gr
 
 @Composable
 private fun syncLabel(state: FundAppState, nowMs: Long): SyncLabel {
-  if (!state.tokenConfigured) return SyncLabel("未配置 Token", fundWarningColor())
-  if (state.refreshing) return SyncLabel("检查中", MaterialTheme.colorScheme.primary)
-  val last = state.lastRefreshAtMs ?: return SyncLabel("待检查", MaterialTheme.colorScheme.onSurfaceVariant)
+  if (state.refreshing) return SyncLabel("检查行情中", MaterialTheme.colorScheme.primary)
+  val last = state.lastRefreshAtMs ?: return SyncLabel("行情待检查", MaterialTheme.colorScheme.onSurfaceVariant)
   val ageMs = nowMs - last
   return if (ageMs > 36 * 60 * 60_000L) {
     SyncLabel("缓存 · ${com.fundband.app.data.FundFormat.elapsed(nowMs, last)}", fundWarningColor())
   } else {
-    SyncLabel("已同步 · ${com.fundband.app.data.FundFormat.clock(last)}", fundDownColor())
+    SyncLabel("行情已更新 · ${com.fundband.app.data.FundFormat.clock(last)}", fundDownColor())
   }
 }
 
@@ -75,6 +71,7 @@ fun WatchlistScreen(
   onRemove: (String) -> Unit,
   onMove: (String, Int) -> Unit,
   onManualRefresh: () -> Unit,
+  onSettings: () -> Unit,
   onOpenDetail: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -82,40 +79,18 @@ fun WatchlistScreen(
   val sync = syncLabel(state, nowMs)
 
   Column(modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(Modifier.weight(1f)) {
-        Text(
-          "基金看板",
-          fontSize = FundTokens.Type.PageTitle,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          "自选 ${state.entries.size}/$MAX_SELECTED_FUNDS · ${state.mode.label}",
-          fontSize = FundTokens.Type.Supporting,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      IconButton(
-        onClick = onManualRefresh,
-        modifier = Modifier.background(glassSurface(alpha = .54f), CircleShape).size(38.dp),
-      ) {
-        Icon(
-          Icons.Filled.Refresh,
-          contentDescription = "立即检查",
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(19.dp),
-        )
-      }
-    }
+    HomeHeader(
+      "自选基金",
+      onRefresh = onManualRefresh,
+      onSettings = onSettings,
+      refreshEnabled = state.entries.isNotEmpty() && !state.refreshing,
+      subtitle = "${state.entries.size}/$MAX_SELECTED_FUNDS · ${state.mode.label}",
+    )
 
     Spacer(Modifier.height(12.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       StatusPill(sync.text, sync.color)
-      if (!state.calendarTodayKnown && state.tokenConfigured) {
+      if (!state.calendarTodayKnown && state.mode == UpdateMode.EtfHourly) {
         Text(
           "交易日历未知",
           fontSize = FundTokens.Type.Caption,
@@ -355,7 +330,7 @@ fun AddFundDialog(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-          "可直接输入 6 位代码，自动补全后缀；配置 Token 后会回填基金简称。",
+          "可直接输入 6 位代码，自动补全后缀；联网后自动回填基金简称。",
           fontSize = FundTokens.Type.Caption,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

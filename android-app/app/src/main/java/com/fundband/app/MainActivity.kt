@@ -35,10 +35,11 @@ class MainActivity : ComponentActivity() {
           onAddFund = { code, name, kind -> application.repository.addFund(code, name, kind) },
           onRemoveFund = application.repository::removeFund,
           onMoveFund = application.repository::moveFund,
+          onSaveHolding = application.repository::saveHolding,
+          onRemoveHolding = application.repository::removeHolding,
+          onRefreshProfit = application.repository::refreshProfit,
           onModeChange = application.repository::setMode,
-          onSaveToken = application.repository::saveToken,
-          onClearToken = application.repository::clearToken,
-          onCheckPermissions = application.repository::checkPermissions,
+          onCheckDataSources = application.repository::checkDataSources,
           onCheckBand = { application.checkBandConnection() },
           onManualRefresh = application.repository::requestManualRefresh,
           onLoadDemo = application.repository::loadDemoData,
@@ -50,6 +51,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
-    (application as FundBandApplication).repository.runDueChecks()
+    val application = application as FundBandApplication
+    application.refreshBandConnection()
+    application.repository.runDueChecks()
   }
 }

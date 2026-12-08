@@ -102,7 +102,7 @@ data class TradingCalendar(
   val fetchedAtMs: Long = 0,
 )
 
-/** 自选代码必须是带交易所后缀的 6 位 Tushare 代码。 */
+/** 自选代码使用带市场后缀的 6 位基金代码。 */
 val FUND_CODE_PATTERN = Regex("""^\d{6}\.(OF|SH|SZ|BJ)$""")
 private val BARE_FUND_CODE_PATTERN = Regex("""^\d{6}$""")
 

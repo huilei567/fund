@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -26,13 +27,24 @@ import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundEntry
 import com.fundband.app.data.FundFormat
 import com.fundband.app.data.FundKind
+import com.fundband.app.data.HoldingRecord
+import com.fundband.app.data.ProfitHistory
 import com.fundband.app.data.QuoteRecord
 import com.fundband.app.data.QuoteStatus
+import com.fundband.app.data.SHANGHAI_ZONE
 import com.fundband.app.data.UpdateMode
+import com.fundband.app.data.dailyProfit
+import java.time.Instant
 
 @Composable
 fun FundDetailScreen(
   entry: FundEntry,
+  holdings: List<HoldingRecord>,
+  profitHistory: ProfitHistory?,
+  profitLoading: Boolean,
+  profitFailed: Boolean,
+  onSaveHolding: (String, String, String) -> String?,
+  onRemoveHolding: (String) -> Unit,
   mode: UpdateMode,
   nowMs: Long,
   onBack: () -> Unit,
@@ -71,6 +83,17 @@ fun FundDetailScreen(
       }
     }
 
+    Spacer(Modifier.height(14.dp))
+    val latest = remember(holdings, profitHistory) { dailyProfit(holdings, profitHistory?.prices.orEmpty()).firstOrNull() }
+    HoldingCard(
+      holdings = holdings,
+      latest = latest,
+      today = Instant.ofEpochMilli(nowMs).atZone(SHANGHAI_ZONE).toLocalDate().toString(),
+      loading = profitLoading,
+      failed = profitFailed,
+      onSave = onSaveHolding,
+      onDelete = onRemoveHolding,
+    )
     Spacer(Modifier.height(14.dp))
     if (entry.fund.kind == FundKind.Etf) {
       QuoteBlock(

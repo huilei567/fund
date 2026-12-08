@@ -32,6 +32,7 @@
     </div>
 
     <text class="footer" if="{{hasFund}}">检查 {{checkedText}} · {{modeLabel}}</text>
+    <text class="profit-link" if="{{hasFund}}" onclick="openProfit">查看收益</text>
   </div>
 </template>
 
@@ -48,6 +49,7 @@ export default {
   private: {
     destroyed: false,
     hasFund: false,
+    code: "",
     name: "基金详情",
     subText: "",
     modeLabel: "",
@@ -113,6 +115,7 @@ export default {
 
   apply(view) {
     this.hasFund = true
+    this.code = view.code
     this.name = view.name
     this.subText = view.code + " · " + view.kindLabel
     this.modeLabel = view.modeLabel
@@ -128,6 +131,11 @@ export default {
 
   goBack() {
     router.back()
+  },
+
+  openProfit() {
+    this.$app.$def.profitShortcutCode = this.code
+    this.goBack()
   }
 }
 </script>
@@ -136,7 +144,7 @@ export default {
 .page {
   width: 212px;
   height: 520px;
-  background-color: #0d1012;
+  background-color: #eaf0f3;
   position: relative;
 }
 
@@ -152,7 +160,7 @@ export default {
 
 .back-text {
   height: 24px;
-  color: #91c7f0;
+  color: #176faf;
   font-size: 15px;
   font-weight: bold;
   line-height: 24px;
@@ -164,7 +172,7 @@ export default {
   left: 16px;
   width: 180px;
   height: 28px;
-  color: #f7f8f9;
+  color: #20262a;
   font-size: 20px;
   font-weight: bold;
   line-height: 28px;
@@ -178,7 +186,7 @@ export default {
   left: 16px;
   width: 180px;
   height: 16px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 11px;
   line-height: 16px;
 }
@@ -199,7 +207,7 @@ export default {
 .section-title {
   width: 180px;
   height: 20px;
-  color: #b7c1c4;
+  color: #52616d;
   font-size: 14px;
   font-weight: bold;
   line-height: 20px;
@@ -209,7 +217,7 @@ export default {
   width: 180px;
   height: 40px;
   margin-top: 2px;
-  color: #f7f8f9;
+  color: #20262a;
   font-size: 30px;
   font-weight: bold;
   line-height: 40px;
@@ -227,7 +235,7 @@ export default {
   width: 180px;
   height: 18px;
   margin-top: 4px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 12px;
   line-height: 18px;
 }
@@ -236,7 +244,7 @@ export default {
   width: 180px;
   height: 18px;
   margin-top: 2px;
-  color: #ffd05e;
+  color: #835700;
   font-size: 12px;
   font-weight: bold;
   line-height: 18px;
@@ -247,23 +255,23 @@ export default {
   height: 1px;
   margin-top: 14px;
   margin-bottom: 14px;
-  background-color: #2c373c;
+  background-color: #d6e0e7;
 }
 
 .text-tone-up {
-  color: #ff7e7e;
+  color: #c5423e;
 }
 
 .text-tone-down {
-  color: #59ddb8;
+  color: #198052;
 }
 
 .text-tone-flat {
-  color: #d7dee0;
+  color: #20262a;
 }
 
 .text-tone-unknown {
-  color: #8f9b9f;
+  color: #52616d;
 }
 
 .empty {
@@ -275,7 +283,7 @@ export default {
 
 .empty-text {
   width: 180px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 13px;
   text-align: center;
   lines: 3;
@@ -283,12 +291,30 @@ export default {
 
 .footer {
   position: absolute;
-  top: 448px;
+  top: 406px;
   left: 26px;
   width: 160px;
   height: 20px;
-  color: #8f9b9f;
+  color: #52616d;
   font-size: 11px;
-  text-align: left;
+  text-align: center;
+}
+
+.profit-link {
+  position: absolute;
+  top: 433px;
+  left: 47px;
+  width: 118px;
+  height: 34px;
+  line-height: 34px;
+  border-radius: 17px;
+  background-color: #f8fbfb;
+  color: #176faf;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #ffffff;
+  text-align: center;
+  font-size: 14px;
+  font-weight: bold;
 }
 </style>

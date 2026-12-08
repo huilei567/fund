@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,11 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundAppState
@@ -43,8 +47,8 @@ import com.fundband.app.data.UpdateMode
 import kotlinx.coroutines.delay
 
 private enum class FundTab(val label: String, val icon: ImageVector) {
+  Profit("收益", Icons.Filled.DateRange),
   Watchlist("自选", Icons.AutoMirrored.Filled.List),
-  Settings("设置", Icons.Filled.Settings),
 }
 
 @Composable
@@ -54,10 +58,11 @@ fun FundBandApp(
   onAddFund: (String, String, FundKind) -> String?,
   onRemoveFund: (String) -> Unit,
   onMoveFund: (String, Int) -> Unit,
+  onSaveHolding: (String, String, String, String) -> String?,
+  onRemoveHolding: (String, String) -> Unit,
+  onRefreshProfit: (String?, Boolean) -> Unit,
   onModeChange: (UpdateMode) -> Unit,
-  onSaveToken: (String) -> Unit,
-  onClearToken: () -> Unit,
-  onCheckPermissions: () -> Unit,
+  onCheckDataSources: () -> Unit,
   onCheckBand: () -> Unit,
   onManualRefresh: () -> Unit,
   onLoadDemo: () -> Unit,
@@ -66,9 +71,19 @@ fun FundBandApp(
   var tabIndex by rememberSaveable { mutableIntStateOf(0) }
   var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
   var showAddDialog by rememberSaveable { mutableStateOf(false) }
+  var showSettings by rememberSaveable { mutableStateOf(false) }
+  val tabState = rememberSaveableStateHolder()
+  val tab = FundTab.entries.getOrElse(tabIndex) { FundTab.Profit }
 
   val detailEntry = detailCode?.let { code -> state.entries.firstOrNull { it.fund.code == code } }
-  BackHandler(enabled = detailCode != null) { detailCode = null }
+  BackHandler(enabled = detailCode != null || showSettings) {
+    if (showSettings) showSettings = false else detailCode = null
+  }
+
+  LaunchedEffect(tab, showSettings, detailEntry?.fund?.code, nowMs / (30 * 60_000L)) {
+    val code = detailEntry?.fund?.code
+    if (!showSettings && (code != null || tab == FundTab.Profit)) onRefreshProfit(code, false)
+  }
 
   LaunchedEffect(state.notice) {
     if (state.notice != null) {
@@ -87,44 +102,58 @@ fun FundBandApp(
           .imePadding()
           .padding(horizontal = FundTokens.Space.Page),
     ) {
-      if (detailEntry != null) {
+      if (showSettings) {
+        SettingsScreen(
+          state = state,
+          nowMs = nowMs,
+          onModeChange = onModeChange,
+          onCheckDataSources = onCheckDataSources,
+          onCheckBand = onCheckBand,
+          onLoadDemo = onLoadDemo,
+          onBack = { showSettings = false },
+        )
+      } else if (detailEntry != null) {
         FundDetailScreen(
           entry = detailEntry,
+          holdings = state.holdings[detailEntry.fund.code].orEmpty(),
+          profitHistory = state.profitHistory[detailEntry.fund.code],
+          profitLoading = detailEntry.fund.code in state.profitLoading,
+          profitFailed = detailEntry.fund.code in state.profitErrors,
+          onSaveHolding = { date, shares, cash -> onSaveHolding(detailEntry.fund.code, date, shares, cash) },
+          onRemoveHolding = { date -> onRemoveHolding(detailEntry.fund.code, date) },
           mode = state.mode,
           nowMs = nowMs,
           onBack = { detailCode = null },
         )
       } else {
-        when (FundTab.entries[tabIndex]) {
-          FundTab.Watchlist ->
-            WatchlistScreen(
-              state = state,
-              nowMs = nowMs,
-              onAdd = { showAddDialog = true },
-              onRemove = onRemoveFund,
-              onMove = onMoveFund,
-              onManualRefresh = onManualRefresh,
-              onOpenDetail = { detailCode = it },
-            )
-          FundTab.Settings ->
-            SettingsScreen(
-              state = state,
-              nowMs = nowMs,
-              onModeChange = onModeChange,
-              onSaveToken = onSaveToken,
-              onClearToken = onClearToken,
-              onCheckPermissions = onCheckPermissions,
-              onCheckBand = onCheckBand,
-              onManualRefresh = onManualRefresh,
-              onLoadDemo = onLoadDemo,
-            )
+        tabState.SaveableStateProvider(tab.name) {
+          when (tab) {
+            FundTab.Watchlist ->
+              WatchlistScreen(
+                state = state,
+                nowMs = nowMs,
+                onAdd = { showAddDialog = true },
+                onRemove = onRemoveFund,
+                onMove = onMoveFund,
+                onManualRefresh = onManualRefresh,
+                onSettings = { showSettings = true },
+                onOpenDetail = { detailCode = it },
+              )
+            FundTab.Profit ->
+              ProfitScreen(
+                state,
+                onRefresh = { onRefreshProfit(it, true) },
+                onSettings = { showSettings = true },
+                onOpenDetail = { detailCode = it },
+              )
+          }
         }
       }
     }
 
-    if (detailEntry == null) {
+    if (detailEntry == null && !showSettings) {
       BottomBar(
-        selectedIndex = tabIndex,
+        selectedIndex = tab.ordinal,
         onSelected = { tabIndex = it },
         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 15.dp, vertical = 13.dp),
       )
@@ -147,6 +176,27 @@ fun FundBandApp(
       onDismiss = { showAddDialog = false },
       onConfirm = { code, name, kind -> onAddFund(code, name, kind) },
     )
+  }
+}
+
+@Composable
+internal fun HomeHeader(
+  title: String,
+  onRefresh: () -> Unit,
+  onSettings: () -> Unit,
+  refreshEnabled: Boolean,
+  subtitle: String? = null,
+) {
+  Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+      Text(title, fontSize = FundTokens.Type.PageTitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+      if (subtitle != null) {
+        Text(subtitle, fontSize = FundTokens.Type.Supporting, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    }
+    GlassIconButton(Icons.Filled.Refresh, "刷新", onRefresh, enabled = refreshEnabled)
+    Spacer(Modifier.size(6.dp))
+    GlassIconButton(Icons.Filled.Settings, "设置", onSettings)
   }
 }
 

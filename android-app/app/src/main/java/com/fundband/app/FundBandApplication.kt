@@ -7,7 +7,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.fundband.app.data.FundRepository
-import com.fundband.app.runtime.BandConnectionCheckResult
 import com.fundband.app.runtime.XiaomiWearableBridge
 import com.fundband.app.schedule.FundRefreshWorker
 import java.util.concurrent.TimeUnit
@@ -24,12 +23,12 @@ class FundBandApplication : Application() {
     scheduleRefreshWorker()
   }
 
-  fun checkBandConnection(onResult: (BandConnectionCheckResult) -> Unit = {}) {
-    repository.setBandChecking(true)
-    wearableBridge.checkConnection { result ->
-      repository.setBandChecking(false)
-      onResult(result)
-    }
+  fun checkBandConnection() {
+    wearableBridge.checkConnection()
+  }
+
+  fun refreshBandConnection() {
+    wearableBridge.refreshIfDisconnected()
   }
 
   private fun scheduleRefreshWorker() {

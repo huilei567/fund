@@ -22,6 +22,18 @@ NODE_OPTIONS= npm run build
 
 也可以从根目录运行 `npm run build:android` 或 `NODE_OPTIONS= npm run build:band`，单独构建一个端。
 
+## Windows 一键发布
+
+双击项目根目录的 `build-release.cmd`，也可在 PowerShell 中运行：
+
+```powershell
+.\build-release.cmd
+```
+
+脚本按顺序构建签名版 APK 和 RPK，核对包名及配套证书，统一输出到 `dist/<打包时间>/`。首次运行需要准备下文的 SDK 和[双端签名](#真机联调)，以及 PATH 中的 Node.js 和 npm。Gradle 守护进程使用 JDK 25（可使用当前 Android Studio 自带的 JBR 25），Android 编译工具链使用 JDK 17。
+
+只检查当前打包环境可在命令末尾加上 `-Check`。
+
 ## Android 手机端
 
 使用 Android Studio 调试手机端时，导入 `android-app/` 下的 Gradle 工程。命令行构建需要 JDK 17、Android SDK 36，以及放在 `android-app/app/libs/` 的小米官方 `xms-wearable-lib_1.4_release.aar`。使用 `ANDROID_HOME` 或 `android-app/local.properties` 指定本机 SDK 路径。
@@ -31,7 +43,9 @@ cd android-app
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-调试 APK 位于 `android-app/app/build/outputs/apk/debug/app-debug.apk`。应用的设置页可填写 Tushare Token，调试包也提供示例基金。
+调试 APK 位于 `android-app/app/build/outputs/apk/debug/app-debug.apk`。手机直接读取天天基金净值、腾讯 ETF 行情和新浪交易日历，无需账号或 Token。设置页可检查各数据源，调试包也提供示例基金。
+
+交易日历解码参考 AKShare，按 [MIT 许可](android-app/app/src/main/assets/licenses/AKShare.txt)署名。
 
 添加自选时可以直接输入 6 位基金代码，不需要手动补交易所后缀：
 
@@ -41,7 +55,9 @@ cd android-app
 | `510300`（沪市 ETF） | `510300.SH` |
 | `159915`（深市 ETF） | `159915.SZ` |
 
-输入完整的 6 位代码后，类型会在「场外基金」和「ETF」之间自动推断。简称可以留空；未配置 Token 时会先显示「基金 + 代码」，配置 Token 后通过 `fund_basic` 回填名称。当前版本支持基金和 ETF，不提供 A 股股票搜索。
+输入完整的 6 位代码后，类型会在「场外基金」和「ETF」之间自动推断。简称可以留空，应用先显示「基金 + 代码」，联网查询成功后回填名称。当前版本支持基金和 ETF。
+
+在基金详情填写生效日期和当时持有的总份额。调整份额时新增对应日期的记录，清仓时填 0。手机的「收益」页可以按年、月、周、日查看单只基金或自选合计。场外基金使用正式净值，货币基金使用万份收益，ETF 使用日收盘价。实际收到的现金分红和发生的费用可按日期录入。
 
 ## 小米手环端
 

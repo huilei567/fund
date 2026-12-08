@@ -3,6 +3,12 @@ const STATUSES = ["ok", "pending", "error"];
 const MODES = ["daily", "etf_hourly"];
 const MAX_ITEMS = 5;
 const SNAPSHOT_KEYS = ["type", "version", "nonce", "refreshing", "mode", "items"];
+const SNAPSHOT_PROFIT_KEYS = SNAPSHOT_KEYS.concat("profit");
+const PROFIT_KEYS = ["period", "code", "page", "lastPage", "status", "codes", "rows"];
+const PERIODS = ["year", "month", "week", "day"];
+const PROFIT_STATUSES = ["ready", "empty", "loading", "partial"];
+const AMOUNT_PATTERN = /^-?\d{1,24}\.\d{2}$/;
+const MAX_PROFIT_ROWS = 8;
 const ITEM_KEYS = ["code", "name", "kind", "nav", "quote"];
 const RECORD_KEYS = ["value", "changePct", "asOf", "lastCheckedAt", "status"];
 const CODE_PATTERN = /^\d{6}\.(OF|SH|SZ|BJ)$/;
@@ -58,14 +64,39 @@ function sanitizeRecord(input, kindLabel) {
   };
 }
 
+function sanitizeProfit(input) {
+  assertExactKeys(input, PROFIT_KEYS, "profit");
+  if (PERIODS.indexOf(input.period) < 0 || PROFIT_STATUSES.indexOf(input.status) < 0) throw new Error("invalid profit scope");
+  if (input.code !== null && (typeof input.code !== "string" || !CODE_PATTERN.test(input.code))) throw new Error("invalid profit code");
+  if (!Number.isSafeInteger(input.page) || !Number.isSafeInteger(input.lastPage) ||
+      input.page < 0 || input.page > input.lastPage) throw new Error("invalid profit page");
+  if (!Array.isArray(input.codes) || input.codes.length > MAX_ITEMS) throw new Error("invalid profit codes");
+  const codes = input.codes.map(function (code, index) {
+    if (typeof code !== "string" || !CODE_PATTERN.test(code) || input.codes.indexOf(code) !== index) throw new Error("invalid profit code");
+    return code;
+  });
+  if (!Array.isArray(input.rows) || input.rows.length > MAX_PROFIT_ROWS) throw new Error("invalid profit rows");
+  let previousDate = null;
+  const rows = input.rows.map(function (row) {
+    assertExactKeys(row, ["date", "amount"], "profit row");
+    if (typeof row.date !== "string" || !NAV_DATE_PATTERN.test(row.date) ||
+        (previousDate !== null && row.date >= previousDate)) throw new Error("invalid profit date");
+    if (typeof row.amount !== "string" || !AMOUNT_PATTERN.test(row.amount)) throw new Error("invalid profit amount");
+    previousDate = row.date;
+    return { date: row.date, amount: row.amount };
+  });
+  return { period: input.period, code: input.code, page: input.page, lastPage: input.lastPage, status: input.status, codes: codes, rows: rows };
+}
+
 /**
  * 手环只接受结构完整的快照。任何字段不合规都整体拒绝，
  * 保留上一份有效快照，不用半份数据覆盖界面。
  */
 function sanitizeFundSnapshot(input) {
-  assertExactKeys(input, SNAPSHOT_KEYS, "snapshot");
+  const version = input && input.version;
+  assertExactKeys(input, version === 2 ? SNAPSHOT_PROFIT_KEYS : SNAPSHOT_KEYS, "snapshot");
   if (input.type !== "fund_snapshot") throw new Error("unexpected type");
-  if (input.version !== 1) throw new Error("unsupported version");
+  if (version !== 1 && version !== 2) throw new Error("unsupported version");
   if (typeof input.nonce !== "string" || input.nonce.length === 0 || input.nonce.length > 64) {
     throw new Error("invalid nonce");
   }
@@ -87,11 +118,46 @@ function sanitizeFundSnapshot(input) {
     };
   });
 
-  return {
+  const snapshot = {
     nonce: input.nonce,
     refreshing: input.refreshing,
     mode: input.mode,
     items: items
+  };
+  if (version === 2) snapshot.profit = sanitizeProfit(input.profit);
+  return snapshot;
+}
+
+function createProfitView(profit, selectedDate) {
+  if (!profit || profit.rows.length === 0) return { hasRows: false, date: "", dateText: "", amountText: "", tone: "flat", bars: [] };
+  const selected = profit.rows.find(function (row) { return row.date === selectedDate; }) || profit.rows[0];
+  const limit = Math.max.apply(null, profit.rows.map(function (row) { return Math.abs(Number(row.amount)); }));
+  const bars = profit.rows.slice().reverse().map(function (row) {
+    const amount = Number(row.amount);
+    const height = amount === 0 || limit === 0 ? 0 : Math.max(1, Math.round(Math.abs(amount) / limit * 38));
+    return {
+      date: row.date,
+      selected: row.date === selected.date,
+      up: amount > 0 ? height : 0,
+      down: amount < 0 ? height : 0,
+      flat: amount === 0,
+    };
+  });
+  const value = Number(selected.amount);
+  const magnitude = Math.abs(value);
+  const shown = magnitude >= 100000000
+    ? (value / 100000000).toFixed(1) + "亿"
+    : magnitude >= 100000 ? (value / 10000).toFixed(2) + "万" : selected.amount;
+  const dateText = profit.period === "year" ? selected.date.slice(0, 4) + " 年"
+    : profit.period === "month" ? selected.date.slice(0, 7)
+      : profit.period === "week" ? selected.date + " 周起" : selected.date;
+  return {
+    hasRows: true,
+    date: selected.date,
+    dateText: dateText,
+    amountText: (value > 0 ? "+" : "") + shown + " 元",
+    tone: toneOf(value),
+    bars: bars,
   };
 }
 
@@ -245,6 +311,8 @@ function createEmptyView() {
 
 module.exports = {
   sanitizeFundSnapshot,
+  sanitizeProfit,
+  createProfitView,
   createListView,
   createDetailView,
   createEmptyView,
