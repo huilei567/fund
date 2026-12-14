@@ -3,6 +3,7 @@ package com.fundband.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -204,8 +205,7 @@ fun glassSurface(alpha: Float = .56f): Color =
   }
 
 @Composable
-internal fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
-  IconButton(
+internal fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {  IconButton(
     onClick = onClick,
     enabled = enabled,
     modifier = Modifier.background(glassSurface(alpha = .54f), CircleShape).size(38.dp),
@@ -215,6 +215,26 @@ internal fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Un
       contentDescription = label,
       tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f),
       modifier = Modifier.size(19.dp),
+    )
+  }
+}
+
+/** 和 GlassIconButton 同高的文字胶囊，用于「导入」这类需要语义明确的次要操作。 */
+@Composable
+internal fun GlassTextButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+  Surface(
+    onClick = onClick,
+    enabled = enabled,
+    shape = CircleShape,
+    color = glassSurface(alpha = .54f),
+    contentColor =
+      if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f),
+  ) {
+    Text(
+      text,
+      modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+      fontSize = FundTokens.Type.Caption,
+      fontWeight = FontWeight.SemiBold,
     )
   }
 }
@@ -295,4 +315,86 @@ fun ThinDivider(modifier: Modifier = Modifier) {
         if (isSystemInDarkTheme()) FundTokens.Color.DividerDark else FundTokens.Color.DividerLight,
       ),
   )
+}
+
+/** 分段控制器：整体一个浅灰容器，选中项是白色小块 + 蓝字（支付宝那种）。 */
+@Composable
+fun SegmentedControl(
+  options: List<String>,
+  selectedIndex: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+) {
+  val dark = isSystemInDarkTheme()
+  val pill = RoundedCornerShape(FundTokens.Radius.Chip)
+  val container = if (dark) FundTokens.Color.SurfaceDark else Color(0xFFE7EBED)
+  val active = if (dark) FundTokens.Color.SurfaceElevatedDark else Color.White
+  val dim = if (enabled) 1f else .45f
+  Row(
+    modifier
+      .clip(pill)
+      .background(container.copy(alpha = container.alpha * dim))
+      .padding(2.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    options.forEachIndexed { index, label ->
+      val selected = index == selectedIndex
+      Box(
+        Modifier
+          .shadow(if (selected && enabled) 1.dp else 0.dp, pill)
+          .clip(pill)
+          .background(if (selected && enabled) active else Color.Transparent)
+          .clickable(enabled = enabled) { onSelect(index) }
+          .padding(horizontal = 13.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          label,
+          fontSize = FundTokens.Type.Body,
+          fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Normal,
+          color =
+            if (selected && enabled) {
+              MaterialTheme.colorScheme.primary
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .55f)
+            },
+          maxLines = 1,
+        )
+      }
+    }
+  }
+}
+
+/** 筛选胶囊：未选中是浅灰底灰字，选中是白底蓝字（带 1dp 阴影浮起来）。 */
+@Composable
+fun FundChip(selected: Boolean, onClick: () -> Unit, label: String, modifier: Modifier = Modifier) {
+  val dark = isSystemInDarkTheme()
+  val shape = RoundedCornerShape(FundTokens.Radius.Chip)
+  val container =
+    when {
+      selected -> if (dark) FundTokens.Color.SurfaceElevatedDark else Color.White
+      dark -> FundTokens.Color.SurfaceDark
+      else -> Color(0xFFE7EBED)
+    }
+  val contentColor =
+    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+  Box(
+    modifier
+      .shadow(if (selected) 1.dp else 0.dp, shape)
+      .clip(shape)
+      .background(container)
+      .clickable(onClick = onClick)
+      .padding(horizontal = 13.dp, vertical = 7.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      label,
+      fontSize = FundTokens.Type.Body,
+      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+      color = contentColor,
+      maxLines = 1,
+    )
+  }
 }

@@ -6,6 +6,7 @@ const {
   createListView,
   createDetailView,
   createProfitView,
+  createCalendarView,
   createEmptyView,
   formatPct,
 } = require("../src/common/fund-state.cjs");
@@ -187,4 +188,177 @@ test("涨跌格式化统一三位小数符号", () => {
   assert.equal(formatPct(-0.48), "−0.48%");
   assert.equal(formatPct(0), "0.00%");
   assert.equal(formatPct(null), "--");
+});
+
+function profitSnapshotV3(overrides) {
+  return snapshot({
+    version: 3,
+    profit: {
+      period: "day",
+      code: null,
+      page: 0,
+      lastPage: 0,
+      status: "ready",
+      codes: ["510300.SH", "000001.OF"],
+      rows: [{ date: "2026-12-04", amount: "12.50" }],
+      detail: [
+        {
+          date: "2026-12-04",
+          funds: [
+            { code: "510300.SH", amount: "20.00" },
+            { code: "000001.OF", amount: "-7.50" },
+          ],
+        },
+      ],
+      ...overrides,
+    },
+  });
+}
+
+test("收益明细随快照下发，按盈亏排序并补上基金名", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV3()).profit;
+  const view = createProfitView(profit, "2026-12-04", [
+    { code: "510300.SH", name: "沪深300ETF" },
+    { code: "000001.OF", name: "华夏成长" },
+  ]);
+  assert.equal(view.hasDetail, true);
+  assert.deepEqual(view.detailRows, [
+    { name: "沪深300ETF", amountText: "+20.00", tone: "up" },
+    { name: "华夏成长", amountText: "-7.50", tone: "down" },
+  ]);
+});
+
+test("明细结构不合规整份拒绝", () => {
+  assert.throws(
+    () => sanitizeFundSnapshot(profitSnapshotV3({ detail: [{ date: "2026-12-04", funds: [{ code: "510300.SH" }] }] })),
+    /field/,
+  );
+  assert.throws(
+    () => sanitizeFundSnapshot(profitSnapshotV3({ detail: [{ date: "2026-12-04", funds: [{ code: "bad", amount: "1.00" }] }] })),
+    /code/,
+  );
+});
+
+test("旧版收益快照没有明细时不显示明细区", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshot()).profit;
+  assert.equal(createProfitView(profit, null).hasDetail, false);
+});
+
+function profitSnapshotV4(overrides) {
+  return snapshot({
+    version: 4,
+    profit: {
+      period: "day",
+      code: null,
+      page: 0,
+      lastPage: 0,
+      status: "ready",
+      codes: ["510300.SH", "000001.OF"],
+      rows: [{ date: "2026-12-04", amount: "12.50" }],
+      detail: [{ date: "2026-12-04", funds: [{ code: "510300.SH", amount: "12.50" }] }],
+      calendar: [
+        {
+          date: "2026-12-04",
+          amount: "12.50",
+          percent: "0.42",
+          funds: [
+            { code: "510300.SH", amount: "20.00" },
+            { code: "000001.OF", amount: "-7.50" },
+          ],
+        },
+        { date: "2026-12-03", amount: "-3.20", percent: null, funds: [{ code: "000001.OF", amount: "-3.20" }] },
+      ],
+      ...overrides,
+    },
+  });
+}
+
+const CALENDAR_ITEMS = [
+  { code: "510300.SH", name: "沪深300ETF" },
+  { code: "000001.OF", name: "华夏成长" },
+];
+
+test("v4 日历序列随快照下发并通过校验", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  assert.equal(profit.calendar.length, 2);
+  assert.equal(profit.calendar[0].date, "2026-12-04");
+  assert.equal(profit.calendar[0].percent, "0.42");
+  assert.equal(profit.calendar[1].percent, null);
+  assert.equal(profit.calendar[0].funds.length, 2);
+});
+
+test("v4 没带日历时字段集合仍然合法", () => {
+  const base = profitSnapshotV4();
+  delete base.profit.calendar;
+  const profit = sanitizeFundSnapshot(base).profit;
+  assert.equal(profit.calendar, null);
+});
+
+test("日历结构不合规整份拒绝", () => {
+  assert.throws(
+    () => sanitizeFundSnapshot(profitSnapshotV4({ calendar: [{ date: "2026-12-04", amount: "12.50", funds: [] }] })),
+    /field/,
+  );
+  assert.throws(
+    () => sanitizeFundSnapshot(profitSnapshotV4({ calendar: [{ date: "2026-12-04", amount: "12.5", percent: null, funds: [] }] })),
+    /amount/,
+  );
+  assert.throws(
+    () => sanitizeFundSnapshot(profitSnapshotV4({ calendar: [{ date: "2026-12-04", amount: "12.50", percent: "x", funds: [] }] })),
+    /percent/,
+  );
+});
+
+test("日视图铺满整月，未来日期置灰且不可点", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  const view = createCalendarView(profit.calendar, "day", "2026-12", "2026-12-04", null, CALENDAR_ITEMS);
+  assert.equal(view.columns, 7);
+  assert.equal(view.weekday, true);
+  // 2026-12-01 是周二，前面补 2 个占位空格，加上 31 天
+  assert.equal(view.cells.length, 33);
+  assert.equal(view.cells[0].blank, true);
+  const today = view.cells.find((cell) => cell.label === "今");
+  assert.equal(today.key, "2026-12-04");
+  assert.equal(today.cls, "cell-7 cell-selected-up");
+  const future = view.cells.find((cell) => cell.key === "2026-12-20");
+  assert.equal(future.future, true);
+  assert.equal(future.valueText, "");
+});
+
+test("周视图按自然周聚合，当期标签是本周", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  const view = createCalendarView(profit.calendar, "week", "2026-12", "2026-12-04", null, CALENDAR_ITEMS);
+  assert.equal(view.columns, 3);
+  const current = view.cells.find((cell) => cell.label === "本周");
+  assert.equal(current.key, "2026-11-30");
+  assert.equal(current.valueText, "9.30");
+  assert.equal(view.detailTitle, "当周收益明细");
+  assert.equal(view.detailRange, "11.30-12.06");
+});
+
+test("月视图和年视图按周期聚合，默认高亮最近有数据的区间", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  const month = createCalendarView(profit.calendar, "month", "2026", "2026-12-04", null, CALENDAR_ITEMS);
+  assert.equal(month.cells.length, 12);
+  assert.equal(month.cells[11].label, "本月");
+  assert.equal(month.cells[11].selected, true);
+  assert.equal(month.detailRange, "2026.12");
+
+  const year = createCalendarView(profit.calendar, "year", "2026", "2026-12-04", null, CALENDAR_ITEMS);
+  assert.equal(year.cells.length, 9);
+  assert.equal(year.title, "2018-2026");
+  assert.equal(year.cells[8].label, "本年");
+  assert.equal(year.detailTitle, "收益明细");
+  assert.equal(year.detailRange, "投资以来");
+});
+
+test("日历明细按盈亏排序并补上基金名", () => {
+  const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  const view = createCalendarView(profit.calendar, "day", "2026-12", "2026-12-04", null, CALENDAR_ITEMS);
+  assert.deepEqual(view.detailRows, [
+    { name: "沪深300ETF", amountText: "+20.00", tone: "up" },
+    { name: "华夏成长", amountText: "-7.50", tone: "down" },
+  ]);
+  assert.equal(view.detailTotalText, "+12.50");
+  assert.equal(view.detailPercentText, "+0.42%");
 });

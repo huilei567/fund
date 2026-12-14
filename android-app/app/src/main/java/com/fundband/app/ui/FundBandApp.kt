@@ -56,10 +56,16 @@ fun FundBandApp(
   state: FundAppState,
   nowMs: Long,
   onAddFund: (String, String, FundKind) -> String?,
+  onRenameFund: (String, String) -> String?,
   onRemoveFund: (String) -> Unit,
   onMoveFund: (String, Int) -> Unit,
-  onSaveHolding: (String, String, String, String) -> String?,
-  onRemoveHolding: (String, String) -> Unit,
+  onSaveTrade: (String, com.fundband.app.data.TradeRecord) -> String?,
+  onRemoveTrade: (String, String) -> Unit,
+  onSavePlan: (String, com.fundband.app.data.DcaPlan) -> String?,
+  onRemovePlan: (String, String) -> Unit,
+  onTogglePlan: (String, String) -> Unit,
+  onExportBackup: (android.net.Uri, Set<String>) -> Unit,
+  onImportBackup: (android.net.Uri) -> Unit,
   onRefreshProfit: (String?, Boolean) -> Unit,
   onModeChange: (UpdateMode) -> Unit,
   onCheckDataSources: () -> Unit,
@@ -74,6 +80,16 @@ fun FundBandApp(
   var showSettings by rememberSaveable { mutableStateOf(false) }
   val tabState = rememberSaveableStateHolder()
   val tab = FundTab.entries.getOrElse(tabIndex) { FundTab.Profit }
+  var exportCodes by rememberSaveable { mutableStateOf(listOf<String>()) }
+  val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    if (uri != null && exportCodes.isNotEmpty()) onExportBackup(uri, exportCodes.toSet())
+    exportCodes = emptyList()
+  }
+  val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+  ) { uri -> if (uri != null) onImportBackup(uri) }
 
   val detailEntry = detailCode?.let { code -> state.entries.firstOrNull { it.fund.code == code } }
   BackHandler(enabled = detailCode != null || showSettings) {
@@ -115,12 +131,18 @@ fun FundBandApp(
       } else if (detailEntry != null) {
         FundDetailScreen(
           entry = detailEntry,
+          onRename = { name -> onRenameFund(detailEntry.fund.code, name) },
           holdings = state.holdings[detailEntry.fund.code].orEmpty(),
+          trades = state.trades[detailEntry.fund.code].orEmpty(),
+          dcaPlans = state.dcaPlans[detailEntry.fund.code].orEmpty(),
           profitHistory = state.profitHistory[detailEntry.fund.code],
           profitLoading = detailEntry.fund.code in state.profitLoading,
           profitFailed = detailEntry.fund.code in state.profitErrors,
-          onSaveHolding = { date, shares, cash -> onSaveHolding(detailEntry.fund.code, date, shares, cash) },
-          onRemoveHolding = { date -> onRemoveHolding(detailEntry.fund.code, date) },
+          onSaveTrade = { trade -> onSaveTrade(detailEntry.fund.code, trade) },
+          onRemoveTrade = { id -> onRemoveTrade(detailEntry.fund.code, id) },
+          onSavePlan = { plan -> onSavePlan(detailEntry.fund.code, plan) },
+          onRemovePlan = { id -> onRemovePlan(detailEntry.fund.code, id) },
+          onTogglePlan = { id -> onTogglePlan(detailEntry.fund.code, id) },
           mode = state.mode,
           nowMs = nowMs,
           onBack = { detailCode = null },
@@ -133,11 +155,17 @@ fun FundBandApp(
                 state = state,
                 nowMs = nowMs,
                 onAdd = { showAddDialog = true },
-                onRemove = onRemoveFund,
+                onRemoveMany = { codes -> codes.forEach(onRemoveFund) },
                 onMove = onMoveFund,
                 onManualRefresh = onManualRefresh,
                 onSettings = { showSettings = true },
                 onOpenDetail = { detailCode = it },
+                onExport = { codes ->
+                  exportCodes = codes.toList()
+                  val stamp = java.time.LocalDate.now().toString()
+                  exportLauncher.launch("fund-band-backup-$stamp.json")
+                },
+                onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
               )
             FundTab.Profit ->
               ProfitScreen(
@@ -186,6 +214,7 @@ internal fun HomeHeader(
   onSettings: () -> Unit,
   refreshEnabled: Boolean,
   subtitle: String? = null,
+  onImport: (() -> Unit)? = null,
 ) {
   Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
@@ -195,6 +224,10 @@ internal fun HomeHeader(
       }
     }
     GlassIconButton(Icons.Filled.Refresh, "刷新", onRefresh, enabled = refreshEnabled)
+    if (onImport != null) {
+      Spacer(Modifier.size(6.dp))
+      GlassTextButton("导入", onImport)
+    }
     Spacer(Modifier.size(6.dp))
     GlassIconButton(Icons.Filled.Settings, "设置", onSettings)
   }

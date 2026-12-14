@@ -1,6 +1,7 @@
 package com.fundband.app
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,10 +34,28 @@ class MainActivity : ComponentActivity() {
           state = state,
           nowMs = nowMs,
           onAddFund = { code, name, kind -> application.repository.addFund(code, name, kind) },
+          onRenameFund = application.repository::renameFund,
           onRemoveFund = application.repository::removeFund,
           onMoveFund = application.repository::moveFund,
-          onSaveHolding = application.repository::saveHolding,
-          onRemoveHolding = application.repository::removeHolding,
+          onSaveTrade = application.repository::saveTrade,
+          onRemoveTrade = application.repository::removeTrade,
+          onSavePlan = application.repository::saveDcaPlan,
+          onRemovePlan = application.repository::removeDcaPlan,
+          onTogglePlan = application.repository::toggleDcaPlan,
+          onExportBackup = { uri, codes ->
+            runCatching {
+              contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(application.repository.exportBackup(codes).toByteArray())
+              }
+            }.onFailure { Toast.makeText(this@MainActivity, "导出失败：${it.message}", Toast.LENGTH_LONG).show() }
+          },
+          onImportBackup = { uri ->
+            val raw = runCatching {
+              contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val error = if (raw.isNullOrBlank()) "读取备份文件失败" else application.repository.importBackup(raw)
+            if (error != null) Toast.makeText(this@MainActivity, error, Toast.LENGTH_LONG).show()
+          },
           onRefreshProfit = application.repository::refreshProfit,
           onModeChange = application.repository::setMode,
           onCheckDataSources = application.repository::checkDataSources,

@@ -1,5 +1,5 @@
-[CmdletBinding()]
-param([switch]$Check)
+﻿[CmdletBinding()]
+param([switch]$Check, [switch]$NoVersionBump)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -77,7 +77,41 @@ if ($Check) {
   return
 }
 
-$manifest = Get-Content -LiteralPath (Join-Path $band 'src\manifest.json') -Raw | ConvertFrom-Json
+# ---- 版本号自增：每次打包 +1，Android 与手环两侧同步 ----
+# 不递增 versionCode 时系统会认为还是同一个包，覆盖安装容易被拦下，只能先卸载。
+$gradleFile = Join-Path $android 'app\build.gradle.kts'
+$manifestFile = Join-Path $band 'src\manifest.json'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$originalGradle = [IO.File]::ReadAllText($gradleFile)
+$originalManifest = [IO.File]::ReadAllText($manifestFile)
+
+if (-not $NoVersionBump) {
+  if ($originalGradle -notmatch 'versionCode\s*=\s*(\d+)') {
+    throw 'Cannot find versionCode in android-app/app/build.gradle.kts.'
+  }
+  $oldCode = [int]$Matches[1]
+  if ($originalGradle -notmatch 'versionName\s*=\s*"([0-9][0-9.]*)"') {
+    throw 'Cannot find versionName in android-app/app/build.gradle.kts.'
+  }
+  $oldName = $Matches[1]
+  $newCode = $oldCode + 1
+  $segments = $oldName.Split('.')
+  $segments[$segments.Length - 1] = [string]([int]$segments[$segments.Length - 1] + 1)
+  $newName = $segments -join '.'
+
+  $newGradle = $originalGradle -replace 'versionCode\s*=\s*\d+', "versionCode = $newCode"
+  $newGradle = $newGradle -replace 'versionName\s*=\s*"[0-9][0-9.]*"', "versionName = `"$newName`""
+  $newManifest = $originalManifest -replace '"versionCode"\s*:\s*\d+', "`"versionCode`": $newCode"
+  $newManifest = $newManifest -replace '"versionName"\s*:\s*"[^"]*"', "`"versionName`": `"$newName`""
+
+  [IO.File]::WriteAllText($gradleFile, $newGradle, $utf8NoBom)
+  [IO.File]::WriteAllText($manifestFile, $newManifest, $utf8NoBom)
+  Write-Host "Version: $oldName ($oldCode) -> $newName ($newCode)"
+} else {
+  Write-Host 'Version bump skipped (-NoVersionBump).'
+}
+
+$manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
 $rpkName = "$($manifest.package).release.$($manifest.versionName).rpk"
 $rpk = Join-Path $band "dist\$rpkName"
 $previousRpkTime = (Get-Item -LiteralPath $rpk -ErrorAction SilentlyContinue).LastWriteTimeUtc
@@ -124,7 +158,15 @@ try {
     throw 'The Android release metadata does not match the band app.'
   }
   $apk = Join-Path $apkDir $apkOutput[0].outputFile
-  $verification = & $apksigner verify --print-certs $apk
+  # apksigner 会在 stderr 打 JDK native-access 警告。$ErrorActionPreference='Stop' 下原生命令的
+  # stderr 会被包装成 NativeCommandError，所以这次调用临时放宽；只看退出码和证书摘要。
+  $savedPreference = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $verification = & $apksigner verify --print-certs $apk 2>$null
+  } finally {
+    $ErrorActionPreference = $savedPreference
+  }
   if ($LASTEXITCODE -ne 0) { throw 'The Android APK signature is invalid.' }
   $signerLine = $verification | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest: ' } | Select-Object -First 1
   $hash = [Security.Cryptography.SHA256]::Create()
@@ -151,8 +193,8 @@ try {
   $dist = New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist')
   if ($dist.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'dist must be a local project directory.' }
   $release = New-Item -ItemType Directory -Path (Join-Path $dist.FullName (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-  $apkTarget = Join-Path $release.FullName "FundBand-Android-$($apkOutput[0].versionName).apk"
-  $rpkTarget = Join-Path $release.FullName "FundBand-Band-$($manifest.versionName).rpk"
+  $apkTarget = Join-Path $release.FullName "基金看板-$($apkOutput[0].versionName).apk"
+  $rpkTarget = Join-Path $release.FullName "基金看板-手环-$($manifest.versionName).rpk"
   try {
     Copy-Item -LiteralPath $apk -Destination $apkTarget
     Copy-Item -LiteralPath $rpk -Destination $rpkTarget
@@ -166,6 +208,14 @@ try {
   Write-Host 'Both release packages use the same signing certificate.'
   $apkTarget
   $rpkTarget
+} catch {
+  # 构建失败就把版本号写回去，避免白白跳号
+  if (-not $NoVersionBump) {
+    [IO.File]::WriteAllText($gradleFile, $originalGradle, $utf8NoBom)
+    [IO.File]::WriteAllText($manifestFile, $originalManifest, $utf8NoBom)
+    Write-Host "Build failed, version rolled back to $oldName ($oldCode)."
+  }
+  throw
 } finally {
   foreach ($name in $previousEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $previousEnv[$name]) }
 }

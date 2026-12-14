@@ -21,9 +21,9 @@ import java.util.concurrent.TimeUnit
 
 internal data class EtfQuote(val close: Double, val preClose: Double?, val tradeTime: String)
 
-class PublicFundClient {
-  private val http = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build()
-
+class PublicFundClient(
+  private val http: OkHttpClient = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build(),
+) {
   internal suspend fun fundNav(code: String, start: LocalDate, end: LocalDate): List<NavRow> {
     val url = "https://api.fund.eastmoney.com/f10/lsjz".toHttpUrl().newBuilder()
       .addQueryParameter("fundCode", code.substringBefore('.'))

@@ -21,20 +21,62 @@
 
     <scroll class="content-scroll" scroll-y="true" if="{{screen === 'profit'}}">
       <div class="profit-panel">
-        <div class="profit-scope" onclick="cycleProfitCode">
-          <text class="scope-name">{{scopeName}}</text>
-          <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
+        <div class="scope-row">
+          <div class="profit-scope" onclick="cycleProfitCode">
+            <text class="scope-name">{{scopeName}}</text>
+            <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
+          </div>
+          <div class="tool-group">
+            <div class="tool" style="background-color: {{chartMode ? '#e7ebed' : '#ffffff'}};" onclick="setChartMode(false)">
+              <text class="tool-glyph" style="color: {{chartMode ? '#8a98a3' : '#176faf'}};">▦</text>
+            </div>
+            <div class="tool" style="background-color: {{chartMode ? '#ffffff' : '#e7ebed'}};" onclick="setChartMode(true)">
+              <div class="glyph-bars">
+                <div class="glyph-bar glyph-bar-1" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+                <div class="glyph-bar glyph-bar-2" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+                <div class="glyph-bar glyph-bar-3" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="periods">
-          <text class="period {{profitPeriod === $item.id ? 'period-active' : ''}}"
-            for="{{periods}}" onclick="selectPeriod($item.id)">{{$item.label}}</text>
+
+        <div class="filter-row">
+          <div class="periods">
+            <text class="period" for="{{periods}}" onclick="selectPeriod($item.id)"
+              style="color: {{profitPeriod === $item.id ? '#176faf' : '#68747d'}}; background-color: {{profitPeriod === $item.id ? '#ffffff' : '#f3f7f9'}};">{{$item.label}}</text>
+          </div>
+          <div class="tool-group">
+            <text class="tool-text" style="color: {{percentMode ? '#8a98a3' : '#176faf'}}; background-color: {{percentMode ? '#e7ebed' : '#ffffff'}};" onclick="setPercentMode(false)">¥</text>
+            <text class="tool-text" style="color: {{percentMode ? '#176faf' : '#8a98a3'}}; background-color: {{percentMode ? '#ffffff' : '#e7ebed'}};" onclick="setPercentMode(true)">%</text>
+          </div>
         </div>
+
         <div class="profit-card">
-          <div class="profit-empty" if="{{!profitView.hasRows}}">
+          <div class="nav-row">
+            <text class="nav-arrow" onclick="shiftCalendar(-1)">‹</text>
+            <text class="nav-title">{{calendar.title}}</text>
+            <text class="nav-arrow" style="color: {{calendar.canNext ? '#20262a' : '#c2ccd3'}};" onclick="shiftCalendar(1)">›</text>
+          </div>
+
+          <div class="calendar" if="{{!chartMode && calendar.hasCells}}">
+            <div class="weekday-row" if="{{calendar.weekday}}">
+              <text class="weekday" for="{{weekdays}}">{{$item}}</text>
+            </div>
+            <div class="grid" style="height: {{calendar.gridHeight}}px;">
+              <div class="cell" for="{{calendar.cells}}" onclick="selectBucket($item.key)"
+                style="width: {{$item.width}}px; height: {{$item.height}}px; background-color: {{$item.bg}};">
+                <text class="cell-label" if="{{$item.label}}" style="color: {{$item.labelColor}};">{{$item.label}}</text>
+                <text class="cell-value" if="{{$item.valueText}}" style="color: {{$item.valueColor}};">{{$item.valueText}}</text>
+              </div>
+            </div>
+          </div>
+
+          <div class="profit-empty" if="{{!chartMode && !calendar.hasCells}}">
             <text class="empty-title profit-empty-text">暂无收益</text>
             <text class="empty-hint profit-empty-text">{{profitHint}}</text>
           </div>
-          <div class="profit-data" if="{{profitView.hasRows}}">
+
+          <div class="profit-data" if="{{chartMode && profitView.hasRows}}">
             <text class="profit-date">{{profitView.dateText}}</text>
             <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
             <div class="profit-chart">
@@ -42,21 +84,41 @@
               <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
                 for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
                 <div class="chart-half chart-upper">
-                  <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up * 100 / 41}}%;"></div>
+                  <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up * 100 / 38}}%;"></div>
                   <div class="bar-flat" if="{{$item.flat}}"></div>
                 </div>
                 <div class="chart-half">
-                  <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down * 100 / 41}}%;"></div>
+                  <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down * 100 / 38}}%;"></div>
                 </div>
               </div>
             </div>
-            <text class="profit-hint" if="{{!profitLastPage || profitStatus === 'loading'}}">{{profitHint}}</text>
             <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
               <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
               <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
               <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
             </div>
           </div>
+
+          <div class="profit-empty" if="{{chartMode && !profitView.hasRows}}">
+            <text class="empty-title profit-empty-text">暂无收益</text>
+            <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+          </div>
+        </div>
+
+        <div class="detail-card" if="{{!chartMode}}">
+          <div class="detail-head">
+            <text class="detail-title">{{calendar.detailTitle}}</text>
+            <text class="detail-range">{{calendar.detailRange}}</text>
+          </div>
+          <div class="detail-total" if="{{calendar.detailTotalText}}">
+            <text class="detail-total-value text-tone-{{calendar.detailTone}}">{{calendar.detailTotalText}}</text>
+            <text class="detail-total-pct" if="{{percentMode && calendar.detailPercentText}}">{{calendar.detailPercentText}}</text>
+          </div>
+          <div class="detail-row" for="{{calendar.detailRows}}">
+            <text class="detail-name">{{$item.name}}</text>
+            <text class="detail-amount text-tone-{{$item.tone}}">{{$item.amountText}}</text>
+          </div>
+          <text class="detail-end">没有更多了~</text>
         </div>
       </div>
     </scroll>
@@ -107,15 +169,39 @@ import storage from "@system.storage"
 import router from "@system.router"
 import fundState from "../../common/fund-state.cjs"
 
-const { sanitizeFundSnapshot, sanitizeProfit, createProfitView, createListView, createEmptyView, formatAge } = fundState
+const { sanitizeFundSnapshot, sanitizeProfit, sanitizeCalendar, createProfitView, createCalendarView, createListView, createEmptyView, formatAge } = fundState
 const CACHE_KEY = "fund-band-snapshot-v1"
 const PROFIT_CACHE_PREFIX = "fund-band-profit-"
+const CALENDAR_CACHE_KEY = "fund-band-calendar-v1"
 const DETAIL_KEY = "fund-selected-code"
 const REQUEST_TIMEOUT = 5000
 const RETRY_DELAY = 8000
 const POLL_INTERVAL = 60000
 const FRESH_MAX_AGE = 30 * 60 * 1000
+const YEAR_WINDOW = 9
 const connection = interconnect.instance()
+
+function pad2(value) {
+  return String(value).padStart(2, "0")
+}
+
+function todayText() {
+  const now = new Date()
+  return now.getFullYear() + "-" + pad2(now.getMonth() + 1) + "-" + pad2(now.getDate())
+}
+
+function defaultAnchor(period) {
+  const today = todayText()
+  return period === "month" || period === "year" ? today.slice(0, 4) : today.slice(0, 7)
+}
+
+function shiftAnchor(period, anchor, delta) {
+  if (period === "month") return String(Number(anchor) + delta)
+  if (period === "year") return String(Number(anchor) + delta * YEAR_WINDOW)
+  const parts = anchor.split("-").map(Number)
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1 + delta, 1))
+  return date.getUTCFullYear() + "-" + pad2(date.getUTCMonth() + 1)
+}
 
 function parseMessage(event) {
   const raw = event && event.data !== undefined ? event.data : event
@@ -144,9 +230,10 @@ export default {
     screenTitle: "收益",
     previousScreen: "profit",
     periods: [
-      { id: "year", label: "年" }, { id: "month", label: "月" },
-      { id: "week", label: "周" }, { id: "day", label: "日" }
+      { id: "day", label: "日" }, { id: "week", label: "周" },
+      { id: "month", label: "月" }, { id: "year", label: "年" }
     ],
+    weekdays: ["日", "一", "二", "三", "四", "五", "六"],
     profitPeriod: "day",
     profitCode: null,
     profitPage: 0,
@@ -156,6 +243,12 @@ export default {
     profitData: null,
     profitView: createProfitView(null),
     profitHint: "等待手机同步",
+    chartMode: false,
+    percentMode: false,
+    anchorKey: "",
+    bucketKey: null,
+    calendarData: null,
+    calendar: createCalendarView([], "day", defaultAnchor("day"), todayText(), null, []),
     scopeName: "自选合计",
     destroyed: false,
     visible: false,
@@ -193,6 +286,7 @@ export default {
     connection.onmessage = (event) => this.handleMessage(parseMessage(event))
     this.loadCache()
     this.loadProfitCache()
+    this.loadCalendarCache()
   },
 
   onShow() {
@@ -326,6 +420,7 @@ export default {
     this.emptyTitle = "暂无数据"
     this.emptyHint = "手机自选为空，打开手机添加基金"
     this.updateScopeName()
+    this.refreshCalendar()
     if (fresh) {
       this.lastSnapshotAtMs = Date.now()
       this.snapshotStatusText = "已同步"
@@ -346,6 +441,8 @@ export default {
       data.profitPeriod = this.profitPeriod
       data.profitCode = this.profitCode
       data.profitPage = this.profitPage
+      // 日历序列体积大，只在本地没有缓存或手动刷新时才要
+      data.profitCalendar = !this.calendarData || !!manual
     }
 
     let sent = false
@@ -394,6 +491,11 @@ export default {
           if (data.status !== "loading") storage.set({ key: this.profitCacheKey(), value: JSON.stringify(data) })
         } else if (!data) {
           this.profitHint = "更新手机端后可同步收益"
+        }
+        if (data && data.calendar) {
+          this.calendarData = data.calendar
+          this.refreshCalendar()
+          storage.set({ key: CALENDAR_CACHE_KEY, value: JSON.stringify(data.calendar) })
         }
       }
     } catch (error) {
@@ -516,6 +618,54 @@ export default {
     })
   },
 
+  loadCalendarCache() {
+    storage.get({
+      key: CALENDAR_CACHE_KEY,
+      default: "",
+      success: (value) => {
+        if (this.destroyed || !value || this.calendarData) return
+        try {
+          this.calendarData = sanitizeCalendar(JSON.parse(value))
+          this.refreshCalendar()
+        } catch (error) {
+          this.calendarData = null
+        }
+      },
+      fail: () => {}
+    })
+  },
+
+  refreshCalendar() {
+    if (!this.anchorKey) this.anchorKey = defaultAnchor(this.profitPeriod)
+    this.calendar = createCalendarView(
+      this.calendarData, this.profitPeriod, this.anchorKey, todayText(), this.bucketKey, this.items
+    )
+  },
+
+  setChartMode(chart) {
+    this.chartMode = !!chart
+  },
+
+  setPercentMode(percent) {
+    if (percent && this.profitPeriod !== "day") return
+    this.percentMode = !!percent
+  },
+
+  shiftCalendar(delta) {
+    if (!this.anchorKey) this.anchorKey = defaultAnchor(this.profitPeriod)
+    const next = shiftAnchor(this.profitPeriod, this.anchorKey, delta)
+    if (delta > 0 && !this.calendar.canNext) return
+    this.anchorKey = next
+    this.bucketKey = null
+    this.refreshCalendar()
+  },
+
+  selectBucket(key) {
+    if (!key) return
+    this.bucketKey = key
+    this.refreshCalendar()
+  },
+
   updateScopeName() {
     const fund = this.items.find((item) => item.code === this.profitCode)
     this.scopeName = fund ? fund.name : this.profitCode || "自选合计"
@@ -528,7 +678,7 @@ export default {
     this.profitStatus = data.status
     if (data.status !== "loading" || data.rows.length || !this.profitView.hasRows) {
       this.profitData = data
-      this.profitView = createProfitView(data, this.profitView.date)
+      this.profitView = createProfitView(data, this.profitView.date, this.items)
     }
     this.profitHint = data.status === "loading" ? "正在同步收益"
       : data.status === "partial" ? "部分历史行情未更新"
@@ -537,7 +687,7 @@ export default {
   },
 
   selectProfitBar(date) {
-    this.profitView = createProfitView(this.profitData, date)
+    this.profitView = createProfitView(this.profitData, date, this.items)
   },
 
   selectPeriod(period) {
@@ -545,6 +695,10 @@ export default {
     this.profitPeriod = period
     this.profitPage = 0
     this.profitLastPage = 0
+    this.anchorKey = defaultAnchor(period)
+    this.bucketKey = null
+    if (period !== "day") this.percentMode = false
+    this.refreshCalendar()
     this.changeProfitQuery()
   },
 
@@ -554,7 +708,11 @@ export default {
     this.profitCode = options[(options.indexOf(this.profitCode) + 1) % options.length]
     this.profitPage = 0
     this.profitLastPage = 0
+    this.bucketKey = null
+    // 换了基金，日历序列也要重新要
+    this.calendarData = null
     this.updateScopeName()
+    this.refreshCalendar()
     this.changeProfitQuery()
   },
 
@@ -594,19 +752,26 @@ export default {
 </script>
 
 <style>
+/* ---- 小米手环 10 Pro 336x480，designWidth 336 → 1px = 1 物理像素 ----
+   约定：所有容器「width/height 就是最终可见尺寸，内距一律为 0」，
+   内缩交给子元素的宽度/margin 完成。这样运行时无论把 width 解释成
+   content-box 还是 border-box，结果都一致——之前卡片写 290 + 11 内距，
+   实际只画出 290，于是整体左移、右侧空出一条，就是踩了这个歧义。
+   纵向预算：24 顶垫 | 38 标题 | 18+4 状态 | 334 内容 | 6+44 标签栏 | 12 底垫 = 480
+   内容 334 = 42 范围行 | 8+36+2 周期行 | 246 卡片
+   卡片 246 = 30 导航 | 6 间距 | 16 星期 | 192 网格（6 行 × 30 高 + 上下各 1 间距） */
 .page {
-  width: 212px;
-  height: 100%;
-  padding-top: 42px;
-  padding-bottom: 38px;
+  width: 336px;
+  height: 480px;
   background-color: #eaf0f3;
   flex-direction: column;
   align-items: center;
 }
 
 .header {
-  width: 180px;
-  height: 36px;
+  width: 312px;
+  height: 38px;
+  margin-top: 24px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
@@ -615,56 +780,57 @@ export default {
 .title {
   flex: 1;
   color: #20262a;
-  font-size: 19px;
+  font-size: 26px;
   font-weight: bold;
+  line-height: 34px;
 }
 
 .header-action, .back-action {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 40px;
   align-items: center;
   justify-content: center;
 }
 
 .action-face {
-  width: 26px;
-  height: 26px;
-  border-radius: 13px;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
   background-color: #f3f7f9;
   align-items: center;
   justify-content: center;
 }
 
 .action-icon {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   opacity: 0.8;
 }
 
 .back-action {
-  margin-right: 4px;
+  margin-right: 2px;
 }
 
 .back-icon {
   color: #176faf;
-  font-size: 22px;
-  line-height: 24px;
+  font-size: 28px;
+  line-height: 30px;
 }
 
 .status-line {
-  width: 180px;
+  width: 312px;
   height: 18px;
-  margin-bottom: 7px;
+  margin-bottom: 4px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
 }
 
 .status-dot {
-  width: 5px;
-  height: 5px;
-  margin-right: 5px;
-  border-radius: 3px;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 4px;
 }
 
 .status-dot-healthy {
@@ -682,83 +848,617 @@ export default {
 .status-label,
 .status-time {
   color: #52616d;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 18px;
 }
 
 .status-time {
-  margin-left: 5px;
+  margin-left: 6px;
 }
 
 .content-scroll {
-  width: 180px;
-  height: 335px;
-  flex-shrink: 1;
+  width: 312px;
+  height: 334px;
+  flex-shrink: 0;
   flex-direction: column;
 }
 
-.list {
+/* ---- 收益页 ---- */
+.profit-panel {
+  width: 312px;
+  flex-direction: column;
+}
+
+/* 第一行：基金范围 + 视图切换 */
+.scope-row {
+  width: 312px;
+  height: 42px;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.profit-scope {
   width: 180px;
+  height: 40px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 12px;
+  padding-right: 8px;
+  border-radius: 21px;
+  background-color: #f8fbfb;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #d9e3e9;
+}
+
+.scope-name {
+  width: 140px;
+  color: #425866;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.scope-next {
+  color: #176faf;
+  font-size: 26px;
+  line-height: 26px;
+}
+
+/* 第二行：周期 + 金额/百分比 */
+.filter-row {
+  width: 312px;
+  height: 36px;
+  margin-top: 6px;
+  margin-bottom: 2px;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.periods {
+  width: 208px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+  border-radius: 18px;
+  background-color: #f3f7f9;
+}
+
+.period {
+  flex: 1;
+  height: 32px;
+  line-height: 32px;
+  border-radius: 16px;
+  background-color: #f3f7f9;
+  margin-left: 2px;
+  margin-right: 2px;
+  font-size: 17px;
+  font-weight: bold;
+  text-align: center;
+}
+
+.period-active {
+  background-color: #e1eef8;
+}
+
+.tool-group {
+  height: 30px;
+  padding: 3px;
+  border-radius: 18px;
+  background-color: #e7ebed;
+  flex-direction: row;
+  align-items: center;
+}
+
+.tool {
+  width: 44px;
+  height: 30px;
+  border-radius: 15px;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-active {
+  background-color: #ffffff;
+}
+
+.tool-glyph {
+  color: #8a98a3;
+  font-size: 19px;
+  line-height: 22px;
+}
+
+.tool-glyph-active {
+  color: #176faf;
+}
+
+.glyph-bars {
+  width: 18px;
+  height: 18px;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.glyph-bar {
+  width: 4px;
+  border-radius: 2px;
+  background-color: #8a98a3;
+}
+
+.glyph-bar-1 {
+  height: 6px;
+}
+
+.glyph-bar-2 {
+  height: 14px;
+}
+
+.glyph-bar-3 {
+  height: 10px;
+}
+
+.glyph-bar-active {
+  background-color: #176faf;
+}
+
+.tool-text {
+  width: 44px;
+  height: 30px;
+  border-radius: 15px;
+  color: #8a98a3;
+  font-size: 19px;
+  font-weight: bold;
+  line-height: 30px;
+  text-align: center;
+}
+
+.tool-text-active {
+  background-color: #ffffff;
+  color: #176faf;
+}
+
+/* ---- 卡片：内容盒 290，加 11 内距后外框 312 铺满面板 ----
+   竖向 222 = 11 内距 + 34 导航 + 8 + 158 视图区 + 11 内距 */
+.profit-card, .settings-card, .detail-card {
+  border-radius: 20px;
+  padding: 0px;
+  background-color: #ffffff;
+  flex-direction: column;
+  align-items: center;
+}
+
+.profit-card {
+  width: 312px;
+}
+
+.nav-row {
+  width: 290px;
+  height: 30px;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nav-arrow {
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background-color: #f3f7f9;
+  color: #20262a;
+  font-size: 21px;
+  line-height: 28px;
+  text-align: center;
+}
+
+.nav-title {
+  width: 210px;
+  color: #20262a;
+  font-size: 18px;
+  font-weight: bold;
+  line-height: 30px;
+  lines: 1;
+  text-align: center;
+}
+
+.calendar {
+  /* 288 = 卡片 312 - 12*2；287 = 7 x 41 的整数倍，网格左缘才落在整数像素上 */
+  width: 288px;
+  margin-top: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.weekday-row {
+  width: 287px;
+  height: 16px;
+  flex-direction: row;
+}
+
+.weekday {
+  width: 41px;
+  color: #68747d;
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.grid {
+  width: 287px;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.cell {
+  margin: 1px;
+  border-radius: 6px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.cell-label {
+  font-size: 13px;
+  line-height: 14px;
+  lines: 1;
+  text-align: center;
+}
+
+.cell-value {
+  /* 13px 是实测上限："88.80" 占 33.6px < 39px 格宽，再大真机会溢出 */
+  font-size: 13px;
+  line-height: 15px;
+  lines: 1;
+  text-align: center;
+}
+
+.label-future {
+  color: #b3bec6;
+}
+
+.label-on {
+  color: #ffffff;
+}
+
+.value-up {
+  color: #c5423e;
+}
+
+.value-down {
+  color: #198052;
+}
+
+.value-on {
+  color: #ffffff;
+}
+
+.cell-up {
+  background-color: #fbe6e5;
+}
+
+.cell-down {
+  background-color: #e2f2ea;
+}
+
+.cell-today {
+  background-color: #eceff1;
+}
+
+.cell-future {
+  background-color: #ffffff;
+}
+
+.cell-blank {
+  background-color: transparent;
+}
+
+.cell-selected-up {
+  background-color: #c5423e;
+}
+
+.cell-selected-down {
+  background-color: #198052;
+}
+
+.cell-selected-flat {
+  background-color: #36516a;
+}
+
+/* ---- 图表视图：18 + 40 + 76 + 22 = 156 ---- */
+.profit-empty, .profit-data {
+  width: 290px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.profit-empty {
+  height: 216px;
+  justify-content: center;
+}
+
+.profit-empty-text {
+  width: 290px;
+}
+
+.empty-title {
+  width: 290px;
+  height: 32px;
+  color: #20262a;
+  font-size: 22px;
+  font-weight: bold;
+  line-height: 32px;
+  text-align: center;
+}
+
+.empty-hint {
+  width: 290px;
+  height: 44px;
+  margin-top: 8px;
+  color: #52616d;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: center;
+  lines: 2;
+}
+
+.profit-date, .profit-hint, .settings-note {
+  color: #52616d;
+  font-size: 15px;
+  lines: 2;
+}
+
+.settings-note {
+  width: 276px;
+}
+
+.profit-date {
+  width: 290px;
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  lines: 1;
+}
+
+.profit-value {
+  width: 290px;
+  height: 40px;
+  font-size: 32px;
+  font-weight: bold;
+  line-height: 40px;
+  lines: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+.profit-chart {
+  position: relative;
+  width: 290px;
+  height: 70px;
+  flex-direction: row;
+  margin-top: 4px;
+  margin-bottom: 2px;
+}
+
+.zero-line {
+  position: absolute;
+  top: 35px;
+  left: 0px;
+  width: 290px;
+  height: 1px;
+  background-color: #98aab9;
+}
+
+.chart-column, .chart-half {
+  flex-direction: column;
+  align-items: center;
+}
+
+.chart-column {
+  flex: 1;
+  height: 70px;
+}
+
+.chart-selected {
+  border-radius: 6px;
+  background-color: #e3eef8;
+}
+
+.chart-half {
+  width: 20px;
+  height: 35px;
+}
+
+.chart-upper {
+  justify-content: flex-end;
+}
+
+.bar-up, .bar-down, .bar-flat {
+  width: 16px;
+  border-radius: 3px;
+}
+
+.bar-up {
+  background-color: #c5423e;
+}
+
+.bar-down {
+  background-color: #198052;
+}
+
+.bar-flat {
+  height: 1px;
+  background-color: #52616d;
+}
+
+.profit-pages {
+  width: 290px;
+  height: 22px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.page-action, .page-index {
+  color: #36516a;
+  font-size: 15px;
+  text-align: center;
+}
+
+.page-action {
+  color: #176faf;
+  width: 60px;
+  height: 22px;
+  line-height: 22px;
+}
+
+.page-disabled {
+  color: #84939f;
+}
+
+/* ---- 当日明细卡（滚动出现） ---- */
+.detail-card {
+  width: 312px;
+  margin-top: 8px;
+}
+
+.detail-head {
+  width: 290px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.detail-title {
+  color: #20262a;
+  font-size: 17px;
+  font-weight: bold;
+  line-height: 22px;
+}
+
+.detail-range {
+  margin-left: 8px;
+  color: #68747d;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.detail-total {
+  width: 290px;
+  margin-top: 6px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.detail-total-value {
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.detail-total-pct {
+  margin-left: 8px;
+  color: #68747d;
+  font-size: 15px;
+}
+
+.detail-row {
+  width: 290px;
+  height: 30px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.detail-name {
+  width: 196px;
+  color: #52616d;
+  font-size: 15px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.detail-amount {
+  width: 90px;
+  font-size: 15px;
+  text-align: right;
+}
+
+.detail-end {
+  width: 290px;
+  margin-top: 6px;
+  color: #8a98a3;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---- 自选列表 ---- */
+.list {
+  width: 312px;
   flex-direction: column;
 }
 
 .row {
   position: relative;
-  width: 180px;
-  height: 54px;
+  width: 312px;
+  height: 76px;
   flex-direction: row;
   align-items: center;
 }
 
 .row-main {
-  width: 112px;
+  width: 186px;
   flex-direction: column;
   justify-content: center;
 }
 
 .row-name {
-  width: 112px;
-  height: 22px;
+  width: 186px;
+  height: 30px;
   color: #20262a;
-  font-size: 16px;
+  font-size: 22px;
   font-weight: bold;
-  line-height: 22px;
+  line-height: 30px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
 .row-meta {
-  width: 112px;
-  height: 16px;
+  width: 186px;
+  height: 22px;
   margin-top: 1px;
   color: #52616d;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 15px;
+  line-height: 22px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
 .row-change {
-  width: 68px;
-  height: 22px;
-  font-size: 17px;
+  width: 110px;
+  height: 30px;
+  font-size: 24px;
   font-weight: bold;
-  line-height: 22px;
+  line-height: 30px;
   text-align: right;
 }
 
 .row-side {
-  width: 68px;
+  width: 110px;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
 }
 
 .row-status {
-  height: 14px;
-  font-size: 10px;
+  height: 20px;
+  font-size: 14px;
   font-weight: bold;
-  line-height: 14px;
+  line-height: 20px;
   text-align: right;
 }
 
@@ -768,6 +1468,15 @@ export default {
 
 .row-status-danger {
   color: #c5423e;
+}
+
+.row-divider {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 312px;
+  height: 1px;
+  background-color: #d6e0e7;
 }
 
 .text-tone-up {
@@ -786,49 +1495,22 @@ export default {
   color: #52616d;
 }
 
-.row-divider {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 180px;
-  height: 1px;
-  background-color: #d6e0e7;
-}
-
 .empty {
-  width: 180px;
-  padding-top: 28px;
+  width: 312px;
+  padding-top: 64px;
   flex-direction: column;
   align-items: center;
 }
 
-.empty-title {
-  width: 180px;
-  height: 26px;
-  color: #20262a;
-  font-size: 18px;
-  font-weight: bold;
-  text-align: center;
-}
-
-.empty-hint {
-  width: 180px;
-  height: 36px;
-  margin-top: 6px;
-  color: #52616d;
-  font-size: 12px;
-  text-align: center;
-  lines: 2;
-}
-
+/* ---- 底部标签栏 ---- */
 .tabs {
-  width: 160px;
-  height: 38px;
+  width: 220px;
+  height: 44px;
   margin-top: 6px;
-  padding: 2px;
-  border-radius: 19px;
+  padding: 0px;
+  border-radius: 24px;
   background-color: #f3f7f9;
-  border-width: 1px;
+  border-width: 0px;
   border-style: solid;
   border-color: #e2e9ed;
   flex-shrink: 0;
@@ -836,17 +1518,11 @@ export default {
   align-items: center;
 }
 
-.period {
-  flex: 1;
-  color: #68747d;
-  text-align: center;
-  font-weight: bold;
-}
-
 .tab {
   flex: 1;
-  height: 32px;
-  border-radius: 16px;
+  height: 40px;
+  margin: 2px;
+  border-radius: 20px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -858,9 +1534,9 @@ export default {
 }
 
 .tab-icon {
-  width: 14px;
-  height: 14px;
-  margin-right: 4px;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
 }
 
 .tab-icon-muted {
@@ -869,260 +1545,33 @@ export default {
 
 .tab-label {
   color: #68747d;
-  font-size: 14px;
+  font-size: 19px;
 }
 
 .tab-label-active, .period-active {
   color: #176faf;
 }
 
-.profit-panel, .settings-card {
-  width: 180px;
-  flex-direction: column;
-}
-
-.profit-scope, .periods {
-  width: 180px;
-  height: 32px;
-  flex-direction: row;
-  align-items: center;
-}
-
-.profit-scope {
-  justify-content: space-between;
-  padding-left: 10px;
-  padding-right: 10px;
-  border-radius: 14px;
-  background-color: #f8fbfb;
-  border-width: 1px;
-  border-style: solid;
-  border-color: #d9e3e9;
-}
-
-.scope-name {
-  width: 138px;
-  color: #425866;
-  font-size: 14px;
-  font-weight: bold;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.scope-next {
-  color: #176faf;
-  font-size: 20px;
-}
-
-.periods {
-  margin-top: 4px;
-  margin-bottom: 5px;
-  border-radius: 16px;
-  background-color: #f3f7f9;
-}
-
-.period {
-  height: 29px;
-  line-height: 29px;
-  border-radius: 14px;
-  background-color: #f3f7f9;
-  margin-left: 2px;
-  margin-right: 2px;
-  font-size: 13px;
-}
-
-.period-active {
-  background-color: #e1eef8;
-}
-
-.profit-card, .settings-card {
-  border-radius: 18px;
-  padding: 10px;
-  background-color: #ffffff;
-}
-
-.profit-card {
-  width: 180px;
-}
-
-.profit-empty, .profit-data {
-  width: 160px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.profit-empty {
-  height: 102px;
-  justify-content: center;
-}
-
-.profit-empty-text {
-  width: 160px;
-}
-
-.profit-date, .profit-hint, .settings-note {
-  color: #52616d;
-  font-size: 12px;
-  lines: 2;
-}
-
-.profit-value {
-  width: 160px;
-  height: 35px;
-  font-size: 24px;
-  font-weight: bold;
-  lines: 1;
-  text-align: center;
-  text-overflow: ellipsis;
-}
-
-.profit-chart {
-  position: relative;
-  width: 160px;
-  height: 82px;
-  flex-direction: row;
-  margin-top: 5px;
-  margin-bottom: 6px;
-}
-
-.zero-line {
-  position: absolute;
-  top: 41px;
-  left: 0px;
-  width: 160px;
-  height: 1px;
-  background-color: #98aab9;
-}
-
-.chart-column, .chart-half {
-  flex-direction: column;
-  align-items: center;
-}
-
-.chart-column {
-  flex: 1;
-  height: 82px;
-}
-
-.chart-selected {
-  border-radius: 5px;
-  background-color: #e3eef8;
-}
-
-.chart-half {
-  width: 14px;
-  height: 41px;
-}
-
-.chart-upper {
-  justify-content: flex-end;
-}
-
-.bar-up, .bar-down, .bar-flat {
-  width: 12px;
-  border-radius: 2px;
-}
-
-.bar-up {
-  background-color: #c5423e;
-}
-
-.bar-down {
-  background-color: #198052;
-}
-
-.bar-flat {
-  height: 1px;
-  background-color: #52616d;
-}
-
-.profit-pages {
-  width: 160px;
-  height: 28px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.page-action, .page-index {
-  color: #36516a;
-  font-size: 12px;
-  text-align: center;
-}
-
-.page-action {
-  color: #176faf;
-  width: 42px;
-  height: 28px;
-  line-height: 28px;
-}
-
-.page-disabled {
-  color: #84939f;
-}
-
+/* ---- 设置页 ---- */
 .settings-card {
-  padding: 14px;
+  width: 312px;
+  padding: 0px;
 }
 
 .settings-label {
   color: #52616d;
-  font-size: 13px;
+  font-size: 17px;
 }
 
 .settings-value {
-  margin-top: 6px;
-  margin-bottom: 10px;
+  margin-top: 8px;
+  margin-bottom: 12px;
   color: #20262a;
-  font-size: 18px;
+  font-size: 24px;
   font-weight: bold;
 }
 
-@media screen and (min-width: 150) {
-  .page {
-    padding-top: 14px;
-    padding-bottom: 8px;
-  }
-
-  .status-line {
-    margin-bottom: 4px;
-  }
-
-  .content-scroll {
-    height: 179px;
-  }
-
-  .profit-scope, .periods {
-    height: 28px;
-  }
-
-  .periods {
-    margin-top: 3px;
-    margin-bottom: 3px;
-  }
-
-  .period {
-    height: 26px;
-    line-height: 26px;
-  }
-
-  .profit-empty {
-    height: 88px;
-  }
-
-  .profit-chart, .chart-column {
-    height: 50px;
-  }
-
-  .profit-chart {
-    margin-top: 3px;
-  }
-
-  .chart-half {
-    height: 25px;
-  }
-
-  .zero-line {
-    top: 25px;
-  }
+.settings-note {
+  line-height: 22px;
 }
 </style>

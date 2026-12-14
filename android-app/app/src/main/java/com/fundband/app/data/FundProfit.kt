@@ -16,7 +16,7 @@ data class ProfitPrice(val date: String, val value: Double, val perTenThousand: 
 @Serializable
 data class ProfitHistory(val from: String, val prices: List<ProfitPrice>, val checkedAtMs: Long)
 
-data class ProfitAmount(val date: LocalDate, val amount: BigDecimal)
+data class ProfitAmount(val date: LocalDate, val amount: BigDecimal, val percent: BigDecimal? = null)
 
 enum class ProfitPeriod(val label: String) {
   Year("年"), Month("月"), Week("周"), Day("日");
@@ -47,6 +47,8 @@ fun validateHolding(date: String, shares: String, cash: String, today: LocalDate
 fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<ProfitAmount> {
   val positions = holdings.sortedBy { it.date }
   val amounts = mutableMapOf<LocalDate, BigDecimal>()
+  // 收益率 = 当日净值涨跌 / 前一日净值；万份收益和现金调整算不出，留空
+  val percents = mutableMapOf<LocalDate, BigDecimal>()
   var position = 0
   var shares = BigDecimal.ZERO
   val sortedPrices = prices.filter { it.value.isFinite() && (it.perTenThousand || it.value > 0) }
@@ -58,25 +60,39 @@ fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<
     }
     if (shares.signum() == 0) continue
     val value = BigDecimal.valueOf(current.value)
-    val difference = if (current.perTenThousand) {
-      value.movePointLeft(4)
+    val difference: BigDecimal
+    if (current.perTenThousand) {
+      difference = value.movePointLeft(4)
     } else {
       val previous = sortedPrices.getOrNull(index - 1)?.takeUnless { it.perTenThousand } ?: continue
-      value - BigDecimal.valueOf(previous.value)
+      val previousValue = BigDecimal.valueOf(previous.value)
+      difference = value - previousValue
+      if (previousValue.signum() > 0) {
+        percents[day] = difference.divide(previousValue, 8, RoundingMode.HALF_UP).movePointRight(2)
+      }
     }
     amounts[day] = difference * shares
   }
   for (holding in positions) {
     val cash = holding.cash.toBigDecimalOrNull() ?: continue
     val day = FundFormat.parseDate(holding.date) ?: continue
-    if (cash.signum() != 0) amounts.merge(day, cash, BigDecimal::add)
+    if (cash.signum() != 0) {
+      amounts.merge(day, cash, BigDecimal::add)
+      percents.remove(day)
+    }
   }
-  return amounts.entries.sortedByDescending { it.key }.map { (date, amount) -> ProfitAmount(date, amount) }
+  return amounts.entries.sortedByDescending { it.key }
+    .map { (date, amount) -> ProfitAmount(date, amount, percents[date]) }
 }
 
 fun groupProfit(daily: List<ProfitAmount>, period: ProfitPeriod): List<ProfitAmount> =
   daily.groupBy { period.start(it.date) }.entries.sortedByDescending { it.key }.map { (date, rows) ->
-    ProfitAmount(date, rows.fold(BigDecimal.ZERO) { sum, row -> sum + row.amount })
+    ProfitAmount(
+      date,
+      rows.fold(BigDecimal.ZERO) { sum, row -> sum + row.amount },
+      // 只有单日区间才谈得上收益率，跨日聚合后置空
+      rows.singleOrNull()?.percent,
+    )
   }
 
 fun formatProfit(amount: BigDecimal): String {
@@ -84,3 +100,34 @@ fun formatProfit(amount: BigDecimal): String {
   val prefix = if (rounded.signum() > 0) "+" else ""
   return "$prefix${rounded.toPlainString()} 元"
 }
+
+/**
+ * 多只基金合并成一条按日序列。收益率按 Σ收益 / Σ前一日市值 加权，
+ * 单只基金的前一日市值由 `收益 ÷ 收益率` 反推；任一只有收益的基金算不出收益率就整格置空。
+ */
+fun combineDaily(perFund: Map<String, List<ProfitAmount>>): List<ProfitAmount> {
+  val byDate = mutableMapOf<LocalDate, MutableList<ProfitAmount>>()
+  perFund.values.flatten().forEach { byDate.getOrPut(it.date) { mutableListOf() }.add(it) }
+  return byDate.entries.sortedByDescending { it.key }.map { (date, rows) ->
+    var amount = BigDecimal.ZERO
+    var base = BigDecimal.ZERO
+    var complete = true
+    for (row in rows) {
+      amount += row.amount
+      val percent = row.percent
+      if (percent == null || percent.signum() == 0) {
+        if (row.amount.signum() != 0) complete = false
+        continue
+      }
+      base += row.amount.divide(percent.movePointLeft(2), 8, RoundingMode.HALF_UP)
+    }
+    val percent =
+      if (complete && base.signum() > 0) {
+        amount.divide(base, 8, RoundingMode.HALF_UP).movePointRight(2)
+      } else {
+        null
+      }
+    ProfitAmount(date, amount, percent)
+  }
+}
+

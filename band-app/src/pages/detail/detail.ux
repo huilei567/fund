@@ -141,120 +141,118 @@ export default {
 </script>
 
 <style>
+/* 小米手环 10 Pro 336x480，designWidth 336 → 1px = 1 物理像素
+   content-box：内容盒 312x440 + 左右 12 + 上下 28/12 = 336x480 */
 .page {
-  width: 212px;
-  height: 520px;
+  width: 336px;
+  height: 480px;
   background-color: #eaf0f3;
-  position: relative;
-}
-
-.back {
-  position: absolute;
-  top: 34px;
-  left: 28px;
-  width: 64px;
-  height: 24px;
-  justify-content: flex-start;
+  flex-direction: column;
+  /* 少了这句，312 宽的子元素会按默认 flex-start 左对齐，右侧空出 24px */
   align-items: center;
 }
 
+.back {
+  width: 312px;
+  height: 32px;
+  margin-top: 28px;
+  flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
 .back-text {
-  height: 24px;
+  height: 26px;
   color: #176faf;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: bold;
-  line-height: 24px;
+  line-height: 26px;
 }
 
 .name {
-  position: absolute;
-  top: 64px;
-  left: 16px;
-  width: 180px;
-  height: 28px;
+  width: 312px;
+  height: 34px;
+  margin-top: 4px;
   color: #20262a;
-  font-size: 20px;
+  font-size: 26px;
   font-weight: bold;
-  line-height: 28px;
+  line-height: 34px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
 .sub {
-  position: absolute;
-  top: 94px;
-  left: 16px;
-  width: 180px;
-  height: 16px;
+  width: 312px;
+  height: 22px;
+  margin-top: 2px;
   color: #52616d;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .content {
-  position: absolute;
-  top: 118px;
-  left: 16px;
-  width: 180px;
+  width: 312px;
+  margin-top: 6px;
   flex-direction: column;
 }
 
 .section {
-  width: 180px;
+  width: 312px;
   flex-direction: column;
 }
 
 .section-title {
-  width: 180px;
+  width: 312px;
   height: 20px;
   color: #52616d;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: bold;
   line-height: 20px;
 }
 
 .value {
-  width: 180px;
-  height: 40px;
+  width: 312px;
+  height: 36px;
   margin-top: 2px;
   color: #20262a;
-  font-size: 30px;
+  font-size: 34px;
   font-weight: bold;
-  line-height: 40px;
+  line-height: 36px;
 }
 
 .change {
-  width: 180px;
-  height: 22px;
-  font-size: 15px;
+  width: 312px;
+  height: 24px;
+  font-size: 19px;
   font-weight: bold;
-  line-height: 22px;
+  line-height: 24px;
 }
 
 .section-meta {
-  width: 180px;
-  height: 18px;
-  margin-top: 4px;
+  width: 312px;
+  height: 20px;
+  margin-top: 2px;
   color: #52616d;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 20px;
 }
 
 .section-status {
-  width: 180px;
-  height: 18px;
+  width: 312px;
+  height: 20px;
   margin-top: 2px;
   color: #835700;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: bold;
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .divider {
-  width: 180px;
+  width: 312px;
   height: 1px;
-  margin-top: 14px;
-  margin-bottom: 14px;
+  margin-top: 8px;
+  margin-bottom: 8px;
   background-color: #d6e0e7;
 }
 
@@ -275,46 +273,41 @@ export default {
 }
 
 .empty {
-  position: absolute;
-  top: 220px;
-  left: 16px;
-  width: 180px;
+  width: 312px;
+  margin-top: 56px;
 }
 
 .empty-text {
-  width: 180px;
+  width: 312px;
   color: #52616d;
-  font-size: 13px;
+  font-size: 17px;
   text-align: center;
   lines: 3;
 }
 
 .footer {
-  position: absolute;
-  top: 406px;
-  left: 26px;
-  width: 160px;
+  width: 312px;
   height: 20px;
+  margin-top: 8px;
   color: #52616d;
-  font-size: 11px;
+  font-size: 15px;
+  line-height: 20px;
   text-align: center;
 }
 
 .profit-link {
-  position: absolute;
-  top: 433px;
-  left: 47px;
-  width: 118px;
-  height: 34px;
-  line-height: 34px;
-  border-radius: 17px;
+  width: 312px;
+  height: 40px;
+  margin-top: 8px;
+  line-height: 42px;
+  border-radius: 21px;
   background-color: #f8fbfb;
   color: #176faf;
   border-width: 1px;
   border-style: solid;
   border-color: #ffffff;
   text-align: center;
-  font-size: 14px;
+  font-size: 19px;
   font-weight: bold;
 }
 </style>

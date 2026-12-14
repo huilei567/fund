@@ -30,11 +30,14 @@ enum class FundKind {
   }
 }
 
+internal fun defaultFundName(code: String) = "基金 ${code.take(6)}"
+
 @Serializable
 data class SelectedFund(
   val code: String,
   val name: String,
   val kind: FundKind,
+  val namePending: Boolean = name == defaultFundName(code),
 )
 
 @Serializable

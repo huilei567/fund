@@ -20,8 +20,8 @@ android {
     applicationId = "com.fundband.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = 8
+    versionName = "1.0.7"
     buildConfigField("boolean", "DEMO", demo.get().toString())
   }
   if (hasSigning) {
@@ -34,6 +34,12 @@ android {
   }
   buildTypes.named("release") {
     signingConfig = signingConfigs.findByName("fundBand")
+  }
+  // debug 也用同一套证书：debug / release 可以互相覆盖安装，不必每次先卸载
+  if (hasSigning) {
+    buildTypes.named("debug") {
+      signingConfig = signingConfigs.findByName("fundBand")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17

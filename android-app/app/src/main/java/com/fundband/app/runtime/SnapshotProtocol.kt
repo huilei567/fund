@@ -4,6 +4,7 @@ import com.fundband.app.data.FundAppState
 import com.fundband.app.data.FUND_CODE_PATTERN
 import com.fundband.app.data.ProfitPeriod
 import com.fundband.app.data.QuoteRecord
+import com.fundband.app.data.combineDaily
 import com.fundband.app.data.dailyProfit
 import com.fundband.app.data.groupProfit
 import kotlinx.serialization.json.Json
@@ -19,7 +20,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
-data class BandProfitQuery(val period: ProfitPeriod, val code: String?, val page: Int = 0)
+data class BandProfitQuery(val period: ProfitPeriod, val code: String?, val page: Int = 0, val calendar: Boolean = false)
 
 data class BandRequest(val nonce: String, val refresh: Boolean, val profit: BandProfitQuery? = null)
 
@@ -28,11 +29,14 @@ data class BandRequest(val nonce: String, val refresh: Boolean, val profit: Band
  */
 object FundSnapshotProtocol {
   const val VERSION = 1
+  const val PROFIT_VERSION = 4
   const val REQUEST_TYPE = "fund_request"
   const val SNAPSHOT_TYPE = "fund_snapshot"
   private const val MAX_NONCE_LENGTH = 64
   private const val MAX_ITEMS = 5
   private const val MAX_PROFIT_ROWS = 8
+  /** 日历序列最多回传多少天，控制在手环链路能承受的体积内 */
+  private const val MAX_CALENDAR_DAYS = 400
 
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -51,7 +55,8 @@ object FundSnapshotProtocol {
       val code = content(codeField)
       if (code != null && !FUND_CODE_PATTERN.matches(code)) return null
       val page = if ("profitPage" in root) content(root["profitPage"])?.toIntOrNull()?.takeIf { it >= 0 } ?: return null else 0
-      BandProfitQuery(period, code, page)
+      val calendar = content(root["profitCalendar"]) == "true"
+      BandProfitQuery(period, code, page, calendar)
     } else null
     return BandRequest(nonce = nonce, refresh = refresh, profit = profit)
   }
@@ -59,7 +64,7 @@ object FundSnapshotProtocol {
   fun build(state: FundAppState, nonce: String, refreshing: Boolean, profit: BandProfitQuery? = null): String =
     buildJsonObject {
       put("type", JsonPrimitive(SNAPSHOT_TYPE))
-      put("version", JsonPrimitive(if (profit == null) VERSION else 2))
+      put("version", JsonPrimitive(if (profit == null) VERSION else PROFIT_VERSION))
       put("nonce", JsonPrimitive(nonce))
       put("refreshing", JsonPrimitive(refreshing))
       put("mode", JsonPrimitive(state.mode.wire))
@@ -85,11 +90,18 @@ object FundSnapshotProtocol {
   private fun profitJson(state: FundAppState, query: BandProfitQuery) = buildJsonObject {
     val available = state.entries.take(MAX_ITEMS).map { it.fund.code }.filter { !state.holdings[it].isNullOrEmpty() }
     val codes = available.filter { query.code == null || query.code == it }
+    val perFund = codes.associateWith { code ->
+      groupProfit(
+        dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty()),
+        query.period,
+      )
+    }
     val rows = groupProfit(codes.flatMap { code ->
       dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty())
     }, query.period)
     val lastPage = rows.lastIndex.coerceAtLeast(0) / MAX_PROFIT_ROWS
     val page = query.page.coerceIn(0, lastPage)
+    val pageRows = rows.drop(page * MAX_PROFIT_ROWS).take(MAX_PROFIT_ROWS)
     val status = when {
       codes.any { it in state.profitLoading || (it !in state.profitHistory && it !in state.profitErrors) } -> "loading"
       codes.any { it in state.profitErrors } -> "partial"
@@ -103,13 +115,55 @@ object FundSnapshotProtocol {
     put("status", JsonPrimitive(status))
     put("codes", buildJsonArray { available.forEach { add(JsonPrimitive(it)) } })
     put("rows", buildJsonArray {
-      rows.drop(page * MAX_PROFIT_ROWS).take(MAX_PROFIT_ROWS).forEach { row ->
+      pageRows.forEach { row ->
         add(buildJsonObject {
           put("date", JsonPrimitive(row.date.toString()))
           put("amount", JsonPrimitive(row.amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))
         })
       }
     })
+    // 每一行带上各基金的盈亏，手环点柱子就能看明细。
+    put("detail", buildJsonArray {
+      pageRows.forEach { row ->
+        add(buildJsonObject {
+          put("date", JsonPrimitive(row.date.toString()))
+          put("funds", buildJsonArray {
+            for (code in codes) {
+              val amount = perFund[code]?.firstOrNull { it.date == row.date }?.amount ?: continue
+              add(buildJsonObject {
+                put("code", JsonPrimitive(code))
+                put("amount", JsonPrimitive(amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))
+              })
+            }
+          })
+        })
+      }
+    })
+    // 日历按日给全，手环自己聚合成 日/周/月/年；只在手环明确要的时候才回传，避免每分钟重发大包。
+    if (query.calendar) {
+      val dailyPerCode = codes.associateWith { code ->
+        dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty())
+      }
+      val byDate = dailyPerCode.mapValues { (_, items) -> items.associateBy { it.date } }
+      put("calendar", buildJsonArray {
+        combineDaily(dailyPerCode).take(MAX_CALENDAR_DAYS).forEach { row ->
+          add(buildJsonObject {
+            put("date", JsonPrimitive(row.date.toString()))
+            put("amount", JsonPrimitive(row.amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))
+            put("percent", row.percent?.let { JsonPrimitive(it.setScale(2, RoundingMode.HALF_UP).toPlainString()) } ?: JsonNull)
+            put("funds", buildJsonArray {
+              for (code in codes) {
+                val amount = byDate[code]?.get(row.date)?.amount ?: continue
+                add(buildJsonObject {
+                  put("code", JsonPrimitive(code))
+                  put("amount", JsonPrimitive(amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))
+                })
+              }
+            })
+          })
+        }
+      })
+    }
   }
 
   private fun recordJson(record: QuoteRecord?) =

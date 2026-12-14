@@ -1,7 +1,9 @@
 package com.fundband.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,12 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,9 +34,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundAppState
 import com.fundband.app.data.HoldingRecord
 import com.fundband.app.data.ProfitAmount
@@ -37,11 +49,29 @@ import com.fundband.app.data.ProfitPeriod
 import com.fundband.app.data.dailyProfit
 import com.fundband.app.data.formatProfit
 import com.fundband.app.data.groupProfit
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
+
+private val CALENDAR_WEEKDAYS = listOf("日", "一", "二", "三", "四", "五", "六")
+
+/** 支付宝的顺序是 日 → 周 → 月 → 年，跟 enum 的声明顺序相反 */
+private val PERIOD_ORDER = listOf(ProfitPeriod.Day, ProfitPeriod.Week, ProfitPeriod.Month, ProfitPeriod.Year)
 
 @Composable
 fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: () -> Unit, onOpenDetail: (String) -> Unit) {
   var period by rememberSaveable { mutableStateOf(ProfitPeriod.Day) }
   var selectedCode by rememberSaveable { mutableStateOf<String?>(null) }
+  var anchorKey by rememberSaveable { mutableStateOf("") }
+  var bucketKey by rememberSaveable { mutableStateOf<String?>(null) }
+  var chartMode by rememberSaveable { mutableStateOf(false) }
+  var percentMode by rememberSaveable { mutableStateOf(false) }
+  var sortAsc by rememberSaveable { mutableStateOf(true) }
+  val today = remember { LocalDate.now() }
+  val muted = MaterialTheme.colorScheme.onSurfaceVariant
   val funds = state.entries.map { it.fund }.filter { state.holdings[it.code].orEmpty().isNotEmpty() }
   val activeCode = selectedCode?.takeIf { code -> funds.any { it.code == code } }
   val activeFunds = funds.filter { activeCode == null || it.code == activeCode }
@@ -51,25 +81,91 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
     }
   }
   val rows = remember(daily, period) { groupProfit(daily.values.flatten(), period) }
+  // 按当前周期聚合后的每只基金序列，日历格子与下方明细都基于它
+  val perFund = remember(daily, period) { daily.mapValues { (_, items) -> groupProfit(items, period) } }
+  val bucketTotals = remember(perFund) {
+    perFund.values.flatten()
+      .groupBy { it.date }
+      .mapValues { (_, items) -> items.fold(BigDecimal.ZERO) { sum, item -> sum + item.amount } }
+  }
+  val perFundBucket = remember(perFund) {
+    perFund.mapValues { (_, items) -> items.associate { it.date to it.amount } }
+  }
+  // 组合收益率：Σ收益 / Σ前一日市值；任一只基金算不出收益率就整格置空
+  val bucketPercents = remember(perFund, perFundBucket) {
+    val percents = perFund.mapValues { (_, items) -> items.associate { it.date to it.percent } }
+    perFundBucket.values.flatMap { it.keys }.toSet().associateWith { date ->
+      var amount = BigDecimal.ZERO
+      var base = BigDecimal.ZERO
+      var complete = true
+      for ((code, amounts) in perFundBucket) {
+        val value = amounts[date] ?: continue
+        val percent = percents[code]?.get(date)
+        amount += value
+        if (percent == null || percent.signum() == 0) {
+          if (value.signum() != 0) complete = false
+          continue
+        }
+        base += value.divide(percent.movePointLeft(2), 8, RoundingMode.HALF_UP)
+      }
+      if (complete && base.signum() > 0) {
+        amount.divide(base, 8, RoundingMode.HALF_UP).movePointRight(2)
+      } else {
+        null
+      }
+    }
+  }
+  val lifetimeTotal = remember(perFund) {
+    perFund.values.flatten().fold(BigDecimal.ZERO) { sum, item -> sum + item.amount }
+  }
+  val anchor = remember(anchorKey) {
+    anchorKey.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+  }
+  val calendar = remember(period, anchor, today, bucketTotals, bucketPercents) {
+    buildCalendarView(period, anchor, today, bucketTotals, bucketPercents)
+  }
+  val shiftCalendar: (Int) -> Unit = { delta ->
+    anchorKey =
+      when (period) {
+        ProfitPeriod.Day, ProfitPeriod.Week ->
+          YearMonth.from(anchor).plusMonths(delta.toLong()).atDay(1).toString()
+        ProfitPeriod.Month ->
+          LocalDate.of(anchor.year + delta, 1, 1).toString()
+        ProfitPeriod.Year ->
+          LocalDate.of(anchor.year + delta * YEAR_WINDOW, 1, 1).toString()
+      }
+  }
+  // 切换周期时把选中区间归一到当前粒度的起点（日→当天，周→周一，月→1 号，年→1 月 1 日）
+  val selectedKey = bucketKey
+    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    ?.let { period.start(it) }
+  val percentActive = percentMode && period == ProfitPeriod.Day
+  // 没点选时默认落在最近一个有数据的区间，跟支付宝一致
+  val detailKey = selectedKey ?: calendar.buckets.lastOrNull { it.enabled && it.amount != null }?.key
+  val detailRows = remember(detailKey, perFundBucket, sortAsc, activeFunds) {
+    if (detailKey == null) {
+      emptyList()
+    } else {
+      val list = activeFunds.mapNotNull { fund ->
+        perFundBucket[fund.code]?.get(detailKey)?.let { fund.name to it }
+      }
+      if (sortAsc) list.sortedBy { it.second } else list.sortedByDescending { it.second }
+    }
+  }
   val loading = activeFunds.any { it.code in state.profitLoading }
   val errors = activeFunds.any { it.code in state.profitErrors }
   val incomplete = activeFunds.any { state.profitHistory[it.code] == null }
 
   Column(Modifier.fillMaxWidth()) {
-    HomeHeader("收益统计", { onRefresh(activeCode) }, onSettings, refreshEnabled = funds.isNotEmpty() && !loading)
+    HomeHeader("收益明细", { onRefresh(activeCode) }, onSettings, refreshEnabled = funds.isNotEmpty() && !loading)
     if (funds.isEmpty()) {
-      Text("在基金详情录入持有份额和生效日期后，即可查看收益。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Text("在基金详情录入持有份额和生效日期后，即可查看收益。", color = muted)
       return
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      item { FilterChip(activeCode == null, { selectedCode = null }, { Text("自选合计") }) }
+      item { FundChip(activeCode == null, { selectedCode = null }, "自选合计") }
       items(funds, key = { it.code }) { fund ->
-        FilterChip(activeCode == fund.code, { selectedCode = fund.code }, { Text(fund.name) })
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      for (option in ProfitPeriod.entries) {
-        FilterChip(period == option, { period = option }, { Text(option.label) })
+        FundChip(activeCode == fund.code, { selectedCode = fund.code }, fund.name)
       }
     }
     Text(
@@ -80,23 +176,202 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
         else -> "按生效份额计入价差与已录入的现金调整"
       },
       fontSize = FundTokens.Type.Supporting,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(bottom = 8.dp),
+      color = muted,
+      modifier = Modifier.padding(vertical = 8.dp),
     )
     if (activeCode != null) {
       TextButton(onClick = { onOpenDetail(activeCode) }) { Text("管理份额记录") }
     }
-    if (rows.isEmpty()) {
-      Text("暂无可计算的收益", color = MaterialTheme.colorScheme.onSurfaceVariant)
-      return
-    }
-    LazyColumn(contentPadding = PaddingValues(bottom = 92.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      item(key = "profit_chart") { ProfitChart(rows, period, activeCode) }
-      items(rows, key = { it.date.toString() }) { row ->
+
+    LazyColumn(contentPadding = PaddingValues(bottom = 92.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      item(key = "profit_panel") {
         GlassCard(Modifier.fillMaxWidth()) {
-          ProfitLine(period.dateLabel(row.date), row, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+          Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+              Text("收益日历", fontSize = FundTokens.Type.SectionTitle, fontWeight = FontWeight.SemiBold)
+              Spacer(Modifier.weight(1f))
+              if (period != ProfitPeriod.Year) {
+                Text(
+                  plainAmount(calendar.total),
+                  fontSize = FundTokens.Type.Supporting,
+                  fontWeight = FontWeight.SemiBold,
+                  color = changeColor(calendar.total.toDouble()),
+                )
+              }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+              Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              CalendarViewToggle(chartMode) { chartMode = it }
+              SegmentedControl(
+                options = PERIOD_ORDER.map { it.label },
+                selectedIndex = PERIOD_ORDER.indexOf(period),
+                onSelect = { period = PERIOD_ORDER[it] },
+              )
+              SegmentedControl(
+                options = listOf("¥", "%"),
+                selectedIndex = if (percentActive) 1 else 0,
+                onSelect = { percentMode = it == 1 },
+                // 收益率只在日视图有意义，其余粒度整体置灰
+                enabled = period == ProfitPeriod.Day,
+              )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+              CalendarShiftButton(forward = false, enabled = true) { shiftCalendar(-1) }
+              Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (period == ProfitPeriod.Year) {
+                  YearCapsule(lifetimeTotal)
+                } else {
+                  Text(calendar.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+              }
+              CalendarShiftButton(forward = true, enabled = calendar.canGoNext) { shiftCalendar(1) }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            if (chartMode) {
+              if (rows.isEmpty()) {
+                Text("暂无可计算的收益", color = muted)
+              } else {
+                ProfitChartBody(rows, period, activeCode)
+              }
+            } else {
+              ProfitGrid(
+                buckets = calendar.buckets,
+                columns = calendar.columns,
+                selected = detailKey,
+                percentMode = percentActive,
+                onSelect = { key -> bucketKey = key.toString() },
+                weekdayHeader = calendar.weekdayHeader,
+              )
+              if (period == ProfitPeriod.Year) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                  "年视图按自然年统计，加和可能不等于账户累计收益",
+                  Modifier.fillMaxWidth(),
+                  fontSize = FundTokens.Type.Caption,
+                  color = muted,
+                  textAlign = TextAlign.Center,
+                )
+              }
+            }
+          }
         }
       }
+
+      item(key = "profit_detail") {
+        ProfitDetailCard(
+          title = detailTitle(period),
+          range = detailKey?.let { detailRange(period, it) }.orEmpty(),
+          rows = detailRows,
+          sortAsc = sortAsc,
+          onToggleSort = { sortAsc = !sortAsc },
+        )
+      }
+    }
+  }
+}
+
+/** 年视图顶部的累计胶囊：投资以来 + 总额，底色按盈亏取红/绿 */
+@Composable
+private fun YearCapsule(total: BigDecimal) {
+  val tone =
+    when (total.signum()) {
+      1 -> fundUpColor()
+      -1 -> fundDownColor()
+      else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+  Column(
+    Modifier
+      .clip(RoundedCornerShape(10.dp))
+      .background(tone)
+      .padding(horizontal = 28.dp, vertical = 6.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text("投资以来", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Text(plainAmount(total), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+  }
+}
+
+@Composable
+private fun ProfitDetailCard(
+  title: String,
+  range: String,
+  rows: List<Pair<String, BigDecimal>>,
+  sortAsc: Boolean,
+  onToggleSort: () -> Unit,
+) {
+  val muted = MaterialTheme.colorScheme.onSurfaceVariant
+  GlassCard(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = FundTokens.Type.SectionTitle, fontWeight = FontWeight.SemiBold)
+        if (range.isNotEmpty()) {
+          Spacer(Modifier.width(6.dp))
+          Text(range, fontSize = FundTokens.Type.Supporting, color = muted)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+          Modifier.clickable { onToggleSort() }.padding(vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("盈亏排序", fontSize = FundTokens.Type.Supporting, color = muted)
+          Icon(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (sortAsc) "升序" else "降序",
+            tint = muted,
+            modifier = Modifier.size(15.dp),
+          )
+        }
+      }
+      if (rows.isEmpty()) {
+        Text(
+          "该区间无收益记录（非交易日或未持有）",
+          Modifier.padding(vertical = 12.dp),
+          fontSize = FundTokens.Type.Body,
+          color = muted,
+        )
+      } else {
+        rows.forEachIndexed { index, (name, amount) ->
+          if (index > 0) ThinDivider()
+          Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("基金", fontSize = FundTokens.Type.Body)
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.width(1.dp).height(12.dp).background(muted.copy(alpha = .45f)))
+            Spacer(Modifier.width(6.dp))
+            Text(
+              name,
+              Modifier.weight(1f),
+              fontSize = FundTokens.Type.Body,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              plainAmount(amount),
+              fontSize = FundTokens.Type.Body,
+              fontWeight = FontWeight.SemiBold,
+              color = changeColor(amount.toDouble()),
+            )
+          }
+        }
+      }
+      Spacer(Modifier.height(4.dp))
+      Text(
+        "没有更多了~",
+        Modifier.fillMaxWidth(),
+        fontSize = FundTokens.Type.Supporting,
+        color = muted,
+        textAlign = TextAlign.Center,
+      )
     }
   }
 }
@@ -224,3 +499,154 @@ private fun ProfitLine(label: String, profit: ProfitAmount, modifier: Modifier =
     Text(formatProfit(profit.amount), fontWeight = FontWeight.SemiBold, color = changeColor(profit.amount.toDouble()))
   }
 }
+
+private const val YEAR_WINDOW = 9
+
+/** 日历当前的显示方案：标题、合计、格子、列数、翻页能力都由周期决定 */
+private data class CalendarView(
+  val title: String,
+  val total: BigDecimal,
+  val buckets: List<CalendarBucket>,
+  val columns: Int,
+  val canGoNext: Boolean,
+  val weekdayHeader: List<String>?,
+)
+
+private fun sumBuckets(buckets: List<CalendarBucket>): BigDecimal =
+  buckets.fold(BigDecimal.ZERO) { sum, bucket -> sum + (bucket.amount ?: BigDecimal.ZERO) }
+
+private fun buildCalendarView(
+  period: ProfitPeriod,
+  anchor: LocalDate,
+  today: LocalDate,
+  totals: Map<LocalDate, BigDecimal>,
+  percents: Map<LocalDate, BigDecimal?>,
+): CalendarView {
+  val thisMonth = YearMonth.from(today)
+  val month = YearMonth.from(anchor)
+
+  return when (period) {
+    ProfitPeriod.Day -> {
+      // 画满整月（跟支付宝一致），未来日期置灰不可点，不显示数值
+      val leading = month.atDay(1).dayOfWeek.value % 7
+      val buckets = buildList {
+        repeat(leading) { add(CalendarBucket(month.atDay(1), "", null, enabled = false)) }
+        for (day in 1..month.lengthOfMonth()) {
+          val date = month.atDay(day)
+          val future = date.isAfter(today)
+          add(
+            CalendarBucket(
+              key = date,
+              label = if (date == today) "今" else day.toString(),
+              amount = if (future) null else totals[date],
+              percent = percents[date],
+              enabled = !future,
+              isToday = date == today,
+              isFuture = future,
+            ),
+          )
+        }
+      }
+      CalendarView(
+        title = "${month.year}年${month.monthValue}月",
+        total = sumBuckets(buckets),
+        buckets = buckets,
+        columns = 7,
+        canGoNext = month.isBefore(thisMonth),
+        weekdayHeader = CALENDAR_WEEKDAYS,
+      )
+    }
+
+    ProfitPeriod.Week -> {
+      val end = month.atDay(month.lengthOfMonth())
+      val currentWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+      val buckets = mutableListOf<CalendarBucket>()
+      var monday = month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+      while (!monday.isAfter(end)) {
+        val sunday = monday.plusDays(6)
+        val future = monday.isAfter(today)
+        buckets += CalendarBucket(
+          key = monday,
+          label =
+            if (monday == currentWeek) {
+              "本周"
+            } else {
+              "${monday.monthValue}.${two(monday.dayOfMonth)}-${sunday.monthValue}.${two(sunday.dayOfMonth)}"
+            },
+          amount = if (future) null else totals[monday],
+          enabled = !future,
+          isToday = monday == currentWeek,
+          isFuture = future,
+        )
+        monday = monday.plusWeeks(1)
+      }
+      CalendarView(
+        title = "${month.year}年${month.monthValue}月",
+        total = sumBuckets(buckets),
+        buckets = buckets,
+        columns = 3,
+        canGoNext = month.isBefore(thisMonth),
+        weekdayHeader = null,
+      )
+    }
+
+    ProfitPeriod.Month -> {
+      val year = anchor.year
+      val buckets = (1..12).map { m ->
+        val date = LocalDate.of(year, m, 1)
+        val current = date == thisMonth.atDay(1)
+        CalendarBucket(date, if (current) "本月" else "${m}月", totals[date], isToday = current)
+      }
+      CalendarView(
+        title = "${year}年",
+        total = sumBuckets(buckets),
+        buckets = buckets,
+        columns = 4,
+        canGoNext = year < today.year,
+        weekdayHeader = null,
+      )
+    }
+
+    ProfitPeriod.Year -> {
+      val endYear = minOf(anchor.year, today.year)
+      val startYear = endYear - (YEAR_WINDOW - 1)
+      val buckets = (startYear..endYear).map { y ->
+        val date = LocalDate.of(y, 1, 1)
+        val current = y == today.year
+        CalendarBucket(date, if (current) "本年" else "${y}年", totals[date], isToday = current)
+      }
+      CalendarView(
+        title = "$startYear-$endYear",
+        total = sumBuckets(buckets),
+        buckets = buckets,
+        columns = 3,
+        canGoNext = endYear < today.year,
+        weekdayHeader = null,
+      )
+    }
+  }
+}
+
+private fun detailTitle(period: ProfitPeriod): String = when (period) {
+  ProfitPeriod.Day -> "当日收益明细"
+  ProfitPeriod.Week -> "当周收益明细"
+  ProfitPeriod.Month -> "当月收益明细"
+  ProfitPeriod.Year -> "收益明细"
+}
+
+private fun detailRange(period: ProfitPeriod, key: LocalDate): String = when (period) {
+  ProfitPeriod.Day -> "${key.year}.${two(key.monthValue)}.${two(key.dayOfMonth)}"
+  ProfitPeriod.Week -> {
+    val sunday = key.plusDays(6)
+    "${two(key.monthValue)}.${two(key.dayOfMonth)}-${two(sunday.monthValue)}.${two(sunday.dayOfMonth)}"
+  }
+  ProfitPeriod.Month -> "${key.year}.${two(key.monthValue)}"
+  ProfitPeriod.Year -> "投资以来"
+}
+
+private fun plainAmount(amount: BigDecimal): String {
+  val rounded = amount.setScale(2, RoundingMode.HALF_UP)
+  return (if (rounded.signum() > 0) "+" else "") + rounded.toPlainString()
+}
+
+private fun two(value: Int): String = value.toString().padStart(2, '0')

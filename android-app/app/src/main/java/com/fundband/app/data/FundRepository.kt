@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -40,19 +41,25 @@ data class FundAppState(
   val dataSourceChecking: Boolean = false,
   val notice: String? = null,
   val holdings: Map<String, List<HoldingRecord>> = emptyMap(),
+  val trades: Map<String, List<TradeRecord>> = emptyMap(),
+  val dcaPlans: Map<String, List<DcaPlan>> = emptyMap(),
   val profitHistory: Map<String, ProfitHistory> = emptyMap(),
   val profitLoading: Set<String> = emptySet(),
   val profitErrors: Set<String> = emptySet(),
 )
 
 /** 自选、行情缓存与检查调度的入口。手动检查与后台 Worker 共用刷新流程。 */
-class FundRepository(
-  context: Context,
-  private val clock: () -> Long = System::currentTimeMillis,
-  private val client: PublicFundClient = PublicFundClient(),
+class FundRepository internal constructor(
+  private val store: FundStore,
+  private val clock: () -> Long,
+  private val client: PublicFundClient,
 ) {
-  private val appContext = context.applicationContext
-  private val store = FundStore(appContext)
+  constructor(
+    context: Context,
+    clock: () -> Long = System::currentTimeMillis,
+    client: PublicFundClient = PublicFundClient(),
+  ) : this(FundStore(context.applicationContext), clock, client)
+
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val refreshMutex = Mutex()
   private val profitMutex = Mutex()
@@ -77,35 +84,54 @@ class FundRepository(
     val current = _state.value
     if (current.entries.size >= MAX_SELECTED_FUNDS) return "最多添加 $MAX_SELECTED_FUNDS 只基金"
     if (current.entries.any { it.fund.code == code }) return "该基金已在自选中"
-    val displayName = name.trim().ifBlank { "基金 ${code.take(6)}" }
-    val fund = SelectedFund(code = code, name = displayName, kind = kind)
+    val displayName = name.trim().ifBlank { defaultFundName(code) }
+    val fund = SelectedFund(code, displayName, kind, namePending = name.isBlank())
     val entries = current.entries + FundEntry(fund = fund)
     persist(entries)
     val holdings = store.loadHoldings(code)
-    if (holdings.isNotEmpty()) {
+    val trades = store.loadTrades(code)
+    val plans = store.loadDcaPlans(code)
+    if (holdings.isNotEmpty() || trades.isNotEmpty() || plans.isNotEmpty()) {
       val history = store.loadProfitHistory(code)
       _state.update {
         it.copy(
           holdings = it.holdings + (code to holdings),
+          trades = it.trades + (code to trades),
+          dcaPlans = it.dcaPlans + (code to plans),
           profitHistory = if (history == null) it.profitHistory else it.profitHistory + (code to history),
         )
       }
     }
-    scope.launch {
-      if (name.isBlank()) resolveFundName(code)
-      refresh(manual = true, onlyCodes = setOf(code))
-    }
+    scope.launch { refresh(manual = true, onlyCodes = setOf(code)) }
+    return null
+  }
+
+  fun renameFund(code: String, name: String): String? {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return "请输入基金简称"
+    if (trimmed.length > MAX_FUND_NAME_LENGTH) return "简称最多 $MAX_FUND_NAME_LENGTH 个字"
+    return saveFundName(code, trimmed, automatic = false)
+  }
+
+  @Synchronized
+  private fun saveFundName(code: String, name: String, automatic: Boolean): String? {
+    val entries = _state.value.entries.toMutableList()
+    val index = entries.indexOfFirst { it.fund.code == code }
+    if (index < 0) return "该基金已移出自选"
+    val entry = entries[index]
+    if (automatic && !entry.fund.namePending) return null
+    entries[index] = entry.copy(fund = entry.fund.copy(name = name, namePending = false))
+    persist(entries)
     return null
   }
 
   private suspend fun resolveFundName(code: String) {
-    val name = runCatching { client.fundName(code) }.getOrNull() ?: return
-    val current = _state.value
-    val entries = current.entries.map { entry ->
-      if (entry.fund.code != code || entry.fund.name != "基金 ${code.take(6)}") entry
-      else entry.copy(fund = entry.fund.copy(name = name.take(MAX_FUND_NAME_LENGTH)))
+    val name = try {
+      client.fundName(code)?.trim().orEmpty()
+    } catch (_: IOException) {
+      return
     }
-    persist(entries)
+    if (name.isNotEmpty()) saveFundName(code, name.take(MAX_FUND_NAME_LENGTH), automatic = true)
   }
 
   fun removeFund(code: String) {
@@ -146,7 +172,57 @@ class FundRepository(
       return
     }
     persist(current + additions)
+    seedDemoHistory(additions.map { it.fund.code })
+    _state.value = loadInitialState()
+    // 流水和净值刚从 store 读进来，还要过一次持仓重算，收益日历才会有数
+    additions.forEach { recomputeHoldings(it.fund.code) }
     notify("已载入 ${additions.size} 只示例基金")
+  }
+
+  /**
+   * 给示例基金补一段净值历史 + 一笔买入流水。
+   * demoEntries 只有单日行情，没有价格序列就算不出每日收益，收益日历和手环卡片会是空的。
+   * 用固定相位的伪波动生成，不联网也能复现同一组数。
+   */
+  private fun seedDemoHistory(codes: List<String>) {
+    val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+    val starts = mapOf("510300.SH" to 4.18, "510500.SH" to 6.05, "000001.OF" to 1.22)
+    val weekend = setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY)
+    for (code in codes) {
+      if (store.loadTrades(code).isNotEmpty()) continue
+      val from = today.minusDays(96)
+      var nav = starts[code] ?: 1.5
+      var step = 0
+      var day = from
+      val prices = mutableListOf<ProfitPrice>()
+      while (!day.isAfter(today)) {
+        if (day.dayOfWeek !in weekend) {
+          nav *= 1.0 + 0.014 * kotlin.math.sin(step * 0.55) + 0.0018
+          val value =
+            java.math.BigDecimal.valueOf(nav)
+              .setScale(4, java.math.RoundingMode.HALF_UP)
+              .toDouble()
+          prices += ProfitPrice(day.toString(), value)
+          step += 1
+        }
+        day = day.plusDays(1)
+      }
+      if (prices.isEmpty()) continue
+      store.saveProfitHistory(code, ProfitHistory(from.toString(), prices, clock()))
+      val buyDate = prices.first().date
+      store.saveTrades(
+        code,
+        listOf(
+          TradeRecord(
+            id = "demo-buy-$code",
+            date = buyDate,
+            kind = TradeKind.Buy,
+            amount = "30000",
+            nav = prices.first().value.toString(),
+          ),
+        ),
+      )
+    }
   }
 
   fun setBandConnected(connected: Boolean, detail: String? = null) {
@@ -186,6 +262,100 @@ class FundRepository(
     return null
   }
 
+  // ---------------------------------------------------------------- 交易流水与定投
+
+  fun saveTrade(code: String, trade: TradeRecord): String? {
+    val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+    validateTrade(trade.date, trade.kind, trade.amount, trade.shares, trade.nav, today)?.let { return it }
+    if (_state.value.entries.none { it.fund.code == code }) return "该基金已移出自选"
+    val normalized = trade.copy(
+      date = trade.date.trim(),
+      amount = trade.amount.trim().ifEmpty { "0" }.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: "0",
+      shares = trade.shares.trim().toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString().orEmpty(),
+      nav = trade.nav.trim().toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString().orEmpty(),
+    )
+    val records = (_state.value.trades[code].orEmpty().filterNot { it.id == normalized.id } + normalized)
+      .sortedWith(compareBy({ it.date }, { it.id }))
+    store.saveTrades(code, records)
+    _state.update { it.copy(trades = it.trades + (code to records)) }
+    recomputeHoldings(code)
+    return null
+  }
+
+  fun removeTrade(code: String, id: String) {
+    val records = _state.value.trades[code].orEmpty().filterNot { it.id == id }
+    store.saveTrades(code, records)
+    _state.update { it.copy(trades = it.trades + (code to records)) }
+    recomputeHoldings(code)
+  }
+
+  fun saveDcaPlan(code: String, plan: DcaPlan): String? {
+    val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+    validateDcaPlan(plan.amount, plan.startDate, plan.endDate.orEmpty(), today)?.let { return it }
+    if (_state.value.entries.none { it.fund.code == code }) return "该基金已移出自选"
+    val normalized = plan.copy(
+      amount = plan.amount.trim().toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: plan.amount.trim(),
+      startDate = plan.startDate.trim(),
+      endDate = plan.endDate?.trim()?.takeIf { it.isNotEmpty() },
+    )
+    val plans = (_state.value.dcaPlans[code].orEmpty().filterNot { it.id == normalized.id } + normalized)
+    store.saveDcaPlans(code, plans)
+    _state.update { it.copy(dcaPlans = it.dcaPlans + (code to plans)) }
+    recomputeHoldings(code)
+    return null
+  }
+
+  fun removeDcaPlan(code: String, id: String) {
+    val plans = _state.value.dcaPlans[code].orEmpty().filterNot { it.id == id }
+    store.saveDcaPlans(code, plans)
+    _state.update { it.copy(dcaPlans = it.dcaPlans + (code to plans)) }
+    recomputeHoldings(code)
+  }
+
+  fun toggleDcaPlan(code: String, id: String) {
+    val plans = _state.value.dcaPlans[code].orEmpty().map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
+    store.saveDcaPlans(code, plans)
+    _state.update { it.copy(dcaPlans = it.dcaPlans + (code to plans)) }
+    recomputeHoldings(code)
+  }
+
+  /** 流水与定投展开后重算每日持仓，收益计算仍复用 `dailyProfit`。 */
+  private fun recomputeHoldings(code: String) {
+    val snapshot = _state.value
+    val today = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate()
+    val expanded = snapshot.dcaPlans[code].orEmpty().flatMap { expandDca(it, today) }
+    val holdings = buildHoldings(
+      snapshot.trades[code].orEmpty() + expanded,
+      snapshot.profitHistory[code]?.prices.orEmpty(),
+    )
+    saveHoldings(code, holdings)
+  }
+
+  // ---------------------------------------------------------------- 备份
+
+  fun exportBackup(codes: Set<String>? = null): String = store.exportBackup(clock(), codes)
+
+  fun importBackup(raw: String): String? {
+    val codes = store.importBackup(raw).getOrElse { return it.message ?: "备份文件无法解析" }
+    val restored = loadInitialState()
+    _state.update {
+      restored.copy(
+        bandConnected = it.bandConnected,
+        bandChecking = it.bandChecking,
+        bandConnectionDetail = it.bandConnectionDetail,
+        notice = "备份已恢复",
+      )
+    }
+    if (codes.isNotEmpty()) {
+      for (code in codes) {
+        if (restored.holdings[code].isNullOrEmpty()) recomputeHoldings(code)
+      }
+      refreshProfits(codes, force = true)
+      scope.launch { refresh(manual = true, onlyCodes = codes) }
+    }
+    return null
+  }
+
   fun removeHolding(code: String, date: String) {
     saveHoldings(code, _state.value.holdings[code].orEmpty().filterNot { it.date == date })
   }
@@ -196,13 +366,17 @@ class FundRepository(
   }
 
   fun refreshProfit(code: String? = null, force: Boolean = false) {
+    refreshProfits(code?.let { setOf(it) }.orEmpty(), force)
+  }
+
+  private fun refreshProfits(onlyCodes: Set<String>, force: Boolean) {
     scope.launch {
       profitMutex.withLock {
         val state = _state.value
         val now = Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE)
         val requests = state.entries.mapNotNull { entry ->
           val fund = entry.fund
-          if (code != null && code != fund.code) return@mapNotNull null
+          if (onlyCodes.isNotEmpty() && fund.code !in onlyCodes) return@mapNotNull null
           val first = state.holdings[fund.code]?.firstOrNull()?.date?.let(FundFormat::parseDate) ?: return@mapNotNull null
           val from = first.minusDays(35)
           val cache = state.profitHistory[fund.code]
@@ -234,6 +408,7 @@ class FundRepository(
               val history = ProfitHistory(from.toString(), merged, clock())
               store.saveProfitHistory(fund.code, history)
               _state.update { it.copy(profitHistory = it.profitHistory + (fund.code to history)) }
+              recomputeHoldings(fund.code)
             } catch (error: CancellationException) {
               throw error
             } catch (_: Exception) {
@@ -322,10 +497,12 @@ class FundRepository(
         }
         var succeeded = 0
         var failed = 0
+        val pendingNames = mutableSetOf<String>()
         for (target in targets) {
           val entry = _state.value.entries.firstOrNull { it.fund.code == target.code } ?: continue
           val existing = if (target.kind == QuoteKind.Nav) entry.nav else entry.quote
           if (!manual && isWithinMergeWindow(now, existing)) continue
+          if (entry.fund.namePending) pendingNames += target.code
           val outcome =
             try {
               fetchTarget(target, now)
@@ -334,15 +511,17 @@ class FundRepository(
             } catch (error: Exception) {
               FetchOutcome(record = null, error = error.message ?: "检查失败")
             }
-          val entries =
-            _state.value.entries.map { current ->
+          synchronized(this) {
+            val entries = _state.value.entries.map { current ->
               if (current.fund.code != target.code) current
               else applyOutcome(current, target, outcome, now)
             }
+            store.saveEntries(entries)
+            _state.update { it.copy(entries = entries) }
+          }
           if (outcome.record != null) succeeded++ else failed++
-          store.saveEntries(entries)
-          _state.update { it.copy(entries = entries) }
         }
+        for (code in pendingNames) resolveFundName(code)
         val lastSuccess = clock().takeIf { succeeded > 0 }
         _state.update { finalState ->
           finalState.copy(
@@ -439,10 +618,29 @@ class FundRepository(
   private fun loadInitialState(): FundAppState {
     val entries = store.loadEntries()
     val calendar = store.loadCalendar()
+    val trades = mutableMapOf<String, List<TradeRecord>>()
+    val plans = mutableMapOf<String, List<DcaPlan>>()
+    for (entry in entries) {
+      val code = entry.fund.code
+      val stored = store.loadTrades(code)
+      val dca = store.loadDcaPlans(code)
+      val effective =
+        if (stored.isEmpty() && dca.isEmpty()) {
+          migrateHoldingsToTrades(store.loadHoldings(code)).also { migrated ->
+            if (migrated.isNotEmpty()) store.saveTrades(code, migrated)
+          }
+        } else {
+          stored
+        }
+      trades[code] = effective
+      plans[code] = dca
+    }
     return FundAppState(
       entries = entries,
       mode = store.loadMode(),
       holdings = entries.associate { it.fund.code to store.loadHoldings(it.fund.code) },
+      trades = trades,
+      dcaPlans = plans,
       profitHistory = entries.mapNotNull { entry ->
         val code = entry.fund.code
         store.loadProfitHistory(code)?.let { code to it }

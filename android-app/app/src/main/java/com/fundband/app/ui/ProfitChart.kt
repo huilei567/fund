@@ -72,7 +72,7 @@ internal fun ProfitPeriod.dateLabel(date: LocalDate): String = when (this) {
 }
 
 @Composable
-internal fun ProfitChart(rows: List<ProfitAmount>, period: ProfitPeriod, fundCode: String?) {
+internal fun ProfitChartBody(rows: List<ProfitAmount>, period: ProfitPeriod, fundCode: String?, modifier: Modifier = Modifier) {
   if (rows.isEmpty()) return
 
   var requestedPage by rememberSaveable(period, fundCode) { mutableIntStateOf(0) }
@@ -89,21 +89,16 @@ internal fun ProfitChart(rows: List<ProfitAmount>, period: ProfitPeriod, fundCod
   val guide = neutral.copy(alpha = .19f)
   val zero = scale.y(BigDecimal.ZERO)
 
-  GlassCard(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("盈亏分布", Modifier.weight(1f), fontSize = FundTokens.Type.SectionTitle, fontWeight = FontWeight.SemiBold)
-        Text("金额（元）", fontSize = FundTokens.Type.Caption, color = neutral)
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(period.dateLabel(selected.date), Modifier.weight(1f), fontSize = FundTokens.Type.Body, color = neutral)
+      val color = when (selected.amount.chartAmount().signum()) {
+        1 -> gain
+        -1 -> loss
+        else -> neutral
       }
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(period.dateLabel(selected.date), Modifier.weight(1f), fontSize = FundTokens.Type.Body, color = neutral)
-        val color = when (selected.amount.chartAmount().signum()) {
-          1 -> gain
-          -1 -> loss
-          else -> neutral
-        }
-        Text(formatProfit(selected.amount), fontSize = FundTokens.Type.SectionTitle, fontWeight = FontWeight.SemiBold, color = color)
-      }
+      Text(formatProfit(selected.amount), fontSize = FundTokens.Type.SectionTitle, fontWeight = FontWeight.SemiBold, color = color)
+    }
       Row(Modifier.fillMaxWidth().height(114.dp)) {
         Box(Modifier.width(52.dp).fillMaxHeight()) {
           if (scale.upper.signum() != 0) ChartAxisLabel(axisAmount(scale.upper), Modifier.align(Alignment.TopStart))
@@ -184,7 +179,6 @@ internal fun ProfitChart(rows: List<ProfitAmount>, period: ProfitPeriod, fundCod
           }, enabled = page > 0) { Text("较新") }
         }
       }
-    }
   }
 }
 
