@@ -1,0 +1,38 @@
+{
+  "item": {
+    "id": "com.fundband.app",
+    "restype": "quick_app",
+    "name": "基金看板",
+    "description": "基金看板为小米手环提供自选基金和 ETF 行情速览。手机端可管理自选、查看净值与价格、记录持仓和收益，并通过小米运动健康将行情快照同步到手环。无需账号或 Token。",
+    "preview": [
+      "media/PixPin_2026-12-16_18-20-20.png",
+      "media/PixPin_2026-12-16_18-20-48.png",
+      "media/PixPin_2026-12-16_18-21-01.png"
+    ],
+    "icon": "media/logo.png",
+    "cover": "media/封面-3比2.png",
+    "author": [
+      {
+        "name": "huilei",
+        "bindABAccount": true
+      }
+    ]
+  },
+  "links": [],
+  "downloads": {
+    "xmb10p": {
+      "version": "1.0.14",
+      "file_name": "downloads/基金看板-手环-1.0.14.rpk",
+      "versionCode": 15
+    }
+  },
+  "ext": {
+    "trialDownloads": {
+      "xmb10p": {
+        "version": "1.0.14",
+        "file_name": "downloads/trial/基金看板-手环-1.0.14.rpk",
+        "versionCode": 15
+      }
+    }
+  }
+}
