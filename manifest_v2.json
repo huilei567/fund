@@ -27,17 +27,17 @@
   ],
   "downloads": {
     "xmb10p": {
-      "version": "1.0.16",
-      "file_name": "downloads/基金看板-手环-1.0.16.rpk",
-      "versionCode": 17
+      "version": "1.0.17",
+      "file_name": "downloads/基金看板-手环-1.0.17.rpk",
+      "versionCode": 18
     }
   },
   "ext": {
     "trialDownloads": {
       "xmb10p": {
-        "version": "1.0.16",
-        "file_name": "downloads/trial/基金看板-手环-1.0.16.rpk",
-        "versionCode": 17
+        "version": "1.0.17",
+        "file_name": "downloads/trial/基金看板-手环-1.0.17.rpk",
+        "versionCode": 18
       }
     }
   }
