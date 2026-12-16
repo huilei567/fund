@@ -1,8 +1,8 @@
 {
   "package": "com.huilei567.fundband",
   "name": "基金看板",
-  "versionName": "1.0.16",
-  "versionCode": 17,
+  "versionName": "1.0.17",
+  "versionCode": 18,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": [

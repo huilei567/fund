@@ -60,6 +60,14 @@ test("合法快照通过校验并只保留白名单字段", () => {
   assert.deepEqual(Object.keys(result.items[0]), ["code", "name", "kind", "nav", "quote"]);
 });
 
+test("基金名仍拒绝空串、非字符串和控制字符", () => {
+  const input = snapshot();
+  for (const name of ["", null, "基金\nA", "基金\u007f"]) {
+    input.items[0].name = name;
+    assert.throws(() => sanitizeFundSnapshot(input), /invalid name/);
+  }
+});
+
 function profitSnapshot(overrides) {
   return snapshot({
     version: 2,

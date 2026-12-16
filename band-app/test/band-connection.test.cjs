@@ -30,7 +30,7 @@ function createBand(connection, storage = { get() {}, set() {} }) {
 const funds = [
   { code: "240022.OF", name: "华宝", amount: "16.13" },
   { code: "018044.OF", name: "天弘", amount: "20.97" },
-  { code: "007859.OF", name: "平安", amount: "42.58" },
+  { code: "007859.OF", name: "平安5-10年期政策性金融债债券A", amount: "42.58" },
 ];
 
 function calendarPage() {
@@ -267,6 +267,25 @@ test("a sent request with no phone reply shows the stage that timed out", () => 
   assert.equal(page.connected, true);
 });
 
+test("imported long names survive watchlist sync and cache reload", () => {
+  const cache = {};
+  const storage = {
+    set({ key, value }) { cache[key] = value; },
+    get({ key, success }) { success(cache[key]); },
+  };
+  const connection = { send({ success }) { success(); } };
+  const { page } = createBand(connection, storage);
+  page.screen = "watchlist";
+  connection.onopen();
+  page.handleMessage({
+    type: "fund_snapshot", version: 1, nonce: page.requestNonce, refreshing: false, mode: "daily",
+    items: funds.map(({ code, name }) => ({ code, name, kind: "open_end", nav: null, quote: null })),
+  });
+  assert.equal(page.statusText, "已同步");
+  assert.equal(page.items[2].name, funds[2].name);
+  assert.equal(createBand({}, storage).page.items[2].name, funds[2].name);
+});
+
 test("large profit reply reassembles out of order without replacing cache on a missing part", () => {
   const sent = [];
   const connection = { send({ data, success }) { sent.push(data); success(); } };
@@ -288,6 +307,7 @@ test("large profit reply reassembles out of order without replacing cache on a m
   assert.equal(page.hasItems, false);
   page.handleMessage({ ...part, index: 0, data: raw.slice(0, 100) });
   assert.equal(page.statusText, "已同步");
+  assert.equal(page.items[2].name, funds[2].name);
   assert.equal(page.calendar.detailTotalText, "+37.10");
   assert.equal(page.calendar.detailRows.length, 2);
   page.manualRefresh();

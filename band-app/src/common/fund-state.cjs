@@ -36,9 +36,8 @@ function assertExactKeys(value, keys, label) {
 }
 
 function validName(value) {
-  if (typeof value !== "string") return false;
-  const length = Array.from(value).length;
-  return length > 0 && length <= 12 && !/[\u0000-\u001f\u007f]/.test(value);
+  // 备份可能带有完整基金名，超出显示宽度时由页面省略。
+  return typeof value === "string" && value.length > 0 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function nullableNumber(value, min, max, label) {
