@@ -43,8 +43,19 @@ fun validateHolding(date: String, shares: String, cash: String, today: LocalDate
   }
 }
 
-/** 每日价差按当日生效的份额计算，现金调整按录入日期计入。 */
-fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<ProfitAmount> {
+fun FundAppState.dailyProfit(fund: SelectedFund): List<ProfitAmount> =
+  dailyProfit(
+    holdings[fund.code].orEmpty(),
+    profitHistory[fund.code]?.prices.orEmpty(),
+    tradingCalendar.takeIf { fund.kind == FundKind.OpenEnd && fund.isQdii == true },
+  )
+
+/** 价差按净值日的份额计算。场外 QDII 以次交易日估算披露日，现金调整仍按录入日计入。 */
+fun dailyProfit(
+  holdings: List<HoldingRecord>,
+  prices: List<ProfitPrice>,
+  qdiiCalendar: TradingCalendar? = null,
+): List<ProfitAmount> {
   val positions = holdings.sortedBy { it.date }
   val amounts = mutableMapOf<LocalDate, BigDecimal>()
   // 收益率 = 当日净值涨跌 / 前一日净值；万份收益和现金调整算不出，留空
@@ -54,11 +65,12 @@ fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<
   val sortedPrices = prices.filter { it.value.isFinite() && (it.perTenThousand || it.value > 0) }
     .associateBy { it.date }.values.sortedBy { it.date }
   for ((index, current) in sortedPrices.withIndex()) {
-    val day = FundFormat.parseDate(current.date) ?: continue
+    val navDate = FundFormat.parseDate(current.date) ?: continue
     while (position < positions.size && positions[position].date <= current.date) {
       shares = positions[position++].shares.toBigDecimalOrNull() ?: BigDecimal.ZERO
     }
     if (shares.signum() == 0) continue
+    val day = qdiiCalendar?.nextTradingDay(navDate) ?: navDate
     val value = BigDecimal.valueOf(current.value)
     val difference: BigDecimal
     if (current.perTenThousand) {
@@ -67,11 +79,13 @@ fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<
       val previous = sortedPrices.getOrNull(index - 1)?.takeUnless { it.perTenThousand } ?: continue
       val previousValue = BigDecimal.valueOf(previous.value)
       difference = value - previousValue
-      if (previousValue.signum() > 0) {
+      if (day in amounts) {
+        percents.remove(day)
+      } else if (previousValue.signum() > 0) {
         percents[day] = difference.divide(previousValue, 8, RoundingMode.HALF_UP).movePointRight(2)
       }
     }
-    amounts[day] = difference * shares
+    amounts.merge(day, difference * shares, BigDecimal::add)
   }
   for (holding in positions) {
     val cash = holding.cash.toBigDecimalOrNull() ?: continue
@@ -85,11 +99,15 @@ fun dailyProfit(holdings: List<HoldingRecord>, prices: List<ProfitPrice>): List<
     .map { (date, amount) -> ProfitAmount(date, amount, percents[date]) }
 }
 
+// 每只基金的每日收益先四舍五入到分再合计，收益率仍用原始金额计算。
+private fun List<ProfitAmount>.sumDisplayedAmounts(): BigDecimal =
+  sumOf { it.amount.setScale(2, RoundingMode.HALF_UP) }
+
 fun groupProfit(daily: List<ProfitAmount>, period: ProfitPeriod): List<ProfitAmount> =
   daily.groupBy { period.start(it.date) }.entries.sortedByDescending { it.key }.map { (date, rows) ->
     ProfitAmount(
       date,
-      rows.fold(BigDecimal.ZERO) { sum, row -> sum + row.amount },
+      rows.sumDisplayedAmounts(),
       // 只有单日区间才谈得上收益率，跨日聚合后置空
       rows.singleOrNull()?.percent,
     )
@@ -127,7 +145,7 @@ fun combineDaily(perFund: Map<String, List<ProfitAmount>>): List<ProfitAmount> {
       } else {
         null
       }
-    ProfitAmount(date, amount, percent)
+    ProfitAmount(date, rows.sumDisplayedAmounts(), percent)
   }
 }
 

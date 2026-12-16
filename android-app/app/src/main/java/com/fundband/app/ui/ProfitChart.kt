@@ -72,11 +72,11 @@ internal fun ProfitPeriod.dateLabel(date: LocalDate): String = when (this) {
 }
 
 @Composable
-internal fun ProfitChartBody(rows: List<ProfitAmount>, period: ProfitPeriod, fundCode: String?, modifier: Modifier = Modifier) {
+internal fun ProfitChartBody(rows: List<ProfitAmount>, period: ProfitPeriod, fundCodes: List<String>, modifier: Modifier = Modifier) {
   if (rows.isEmpty()) return
 
-  var requestedPage by rememberSaveable(period, fundCode) { mutableIntStateOf(0) }
-  var selectedDate by rememberSaveable(period, fundCode) { mutableStateOf<String?>(null) }
+  var requestedPage by rememberSaveable(period, fundCodes) { mutableIntStateOf(0) }
+  var selectedDate by rememberSaveable(period, fundCodes) { mutableStateOf<String?>(null) }
   val lastPage = rows.lastIndex / PROFIT_CHART_PAGE_SIZE
   val page = requestedPage.coerceIn(0, lastPage)
   val bars = remember(rows, page) { profitChartPage(rows, page) }

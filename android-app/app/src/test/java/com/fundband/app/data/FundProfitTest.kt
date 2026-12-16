@@ -8,6 +8,63 @@ import java.time.LocalDate
 
 class FundProfitTest {
   @Test
+  fun `portfolio totals add the displayed cents of each fund on each day`() {
+    val date = LocalDate.parse("2026-12-14")
+    val rows = listOf("16.134", "20.974", "42.583788").map { ProfitAmount(date, it.toBigDecimal()) }
+    val perFund = rows.mapIndexed { index, row -> index.toString() to listOf(row) }.toMap()
+    assertEquals("+79.68 元", formatProfit(combineDaily(perFund).single().amount))
+    assertEquals("+79.68 元", formatProfit(groupProfit(rows, ProfitPeriod.Day).single().amount))
+    val losses = rows.map { ProfitAmount(date.plusDays(1), -it.amount) }
+    assertEquals("-79.68 元", formatProfit(groupProfit(losses, ProfitPeriod.Day).single().amount))
+    for (period in listOf(ProfitPeriod.Week, ProfitPeriod.Month, ProfitPeriod.Year)) {
+      val next = ProfitAmount(date.plusDays(1), "-0.005".toBigDecimal())
+      assertEquals("+79.67 元", formatProfit(groupProfit(rows + next, period).single().amount))
+    }
+  }
+
+  @Test
+  fun `subcent gains still contribute to the portfolio return rate`() {
+    val date = LocalDate.parse("2026-12-14")
+    val tiny = ProfitAmount(date, "0.004".toBigDecimal(), "0.4".toBigDecimal())
+    val result = combineDaily(mapOf("fund" to listOf(tiny))).single()
+    assertEquals("0.00 元", formatProfit(result.amount))
+    assertEquals(0.4, result.percent!!.toDouble(), 0.0001)
+  }
+
+  @Test
+  fun `only open end QDII shifts price gains across holidays and months using original shares`() {
+    val fund = SelectedFund("018044.OF", "我的定投", FundKind.OpenEnd, isQdii = true)
+    val prices = listOf(ProfitPrice("2026-09-29", 1.0), ProfitPrice("2026-09-30", 1.1))
+    val calendar = TradingCalendar((1..7).associate { "2026-10-0$it" to false })
+    val state = FundAppState(
+      tradingCalendar = calendar,
+      holdings = mapOf(fund.code to listOf(HoldingRecord("2026-09-30", "100", "-1"), HoldingRecord("2026-10-08", "200"))),
+      profitHistory = mapOf(fund.code to ProfitHistory("2026-09-29", prices, 0)),
+    )
+    val daily = state.dailyProfit(fund)
+    assertEquals(listOf("2026-10-08", "2026-09-30"), daily.map { it.date.toString() })
+    assertEquals(listOf("+10.00 元", "-1.00 元"), daily.map { formatProfit(it.amount) })
+    assertEquals(10.0, daily.first().percent!!.toDouble(), 0.0001)
+    assertEquals(listOf("2026-10-01", "2026-09-01"), groupProfit(daily, ProfitPeriod.Month).map { it.date.toString() })
+    for (other in listOf(fund.copy(isQdii = false), fund.copy(isQdii = null), fund.copy(kind = FundKind.Etf))) {
+      val original = state.dailyProfit(other).single()
+      assertEquals("2026-09-30", original.date.toString())
+      assertEquals("+9.00 元", formatProfit(original.amount))
+    }
+  }
+
+  @Test
+  fun `multiple gains on one publication day combine with cash without dropping amounts`() {
+    val prices = listOf(ProfitPrice("2026-12-09", 1.0), ProfitPrice("2026-12-10", 1.1), ProfitPrice("2026-12-11", 1.3))
+    val holdings = listOf(HoldingRecord("2026-12-10", "100"), HoldingRecord("2026-12-14", "0", "1"))
+    val calendar = TradingCalendar(mapOf("2026-12-11" to false))
+    val result = dailyProfit(holdings, prices, calendar).single()
+    assertEquals("2026-12-14", result.date.toString())
+    assertEquals("+31.00 元", formatProfit(result.amount))
+    assertNull(result.percent)
+  }
+
+  @Test
   fun `each date uses the shares in effect and clearing a position keeps earlier gains`() {
     val holdings = listOf(
       HoldingRecord("2026-12-02", "100.25"),

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -367,34 +369,33 @@ fun SegmentedControl(
   }
 }
 
-/** 筛选胶囊：未选中是浅灰底灰字，选中是白底蓝字（带 1dp 阴影浮起来）。 */
 @Composable
 fun FundChip(selected: Boolean, onClick: () -> Unit, label: String, modifier: Modifier = Modifier) {
   val dark = isSystemInDarkTheme()
   val shape = RoundedCornerShape(FundTokens.Radius.Chip)
   val container =
     when {
-      selected -> if (dark) FundTokens.Color.SurfaceElevatedDark else Color.White
+      selected -> MaterialTheme.colorScheme.primary
       dark -> FundTokens.Color.SurfaceDark
       else -> Color(0xFFE7EBED)
     }
   val contentColor =
-    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
   Box(
     modifier
-      .shadow(if (selected) 1.dp else 0.dp, shape)
       .clip(shape)
       .background(container)
-      .clickable(onClick = onClick)
+      .toggleable(value = selected, role = Role.Checkbox) { onClick() }
       .padding(horizontal = 13.dp, vertical = 7.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       label,
       fontSize = FundTokens.Type.Body,
-      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+      fontWeight = FontWeight.Medium,
       color = contentColor,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }

@@ -1,4 +1,7 @@
 .DS_Store
+/.workbuddy-ai/
+/*-??????.json
+/android-app/replay_pid*.log
 /.local-signing/
 /.temp_*/
 /dist/

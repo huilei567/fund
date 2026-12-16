@@ -19,136 +19,151 @@
       <text class="status-time" if="{{statusTimeText}}">{{statusTimeText}}</text>
     </div>
 
-    <scroll class="content-scroll" scroll-y="true" if="{{screen === 'profit'}}">
-      <div class="profit-panel">
-        <div class="scope-row">
-          <div class="profit-scope" onclick="cycleProfitCode">
-            <text class="scope-name">{{scopeName}}</text>
-            <text class="scope-next" if="{{profitCodes.length > 0}}">›</text>
-          </div>
-          <div class="tool-group">
-            <div class="tool" style="background-color: {{chartMode ? '#e7ebed' : '#ffffff'}};" onclick="setChartMode(false)">
-              <text class="tool-glyph" style="color: {{chartMode ? '#8a98a3' : '#176faf'}};">▦</text>
+    <stack class="content-stack">
+      <scroll class="content-scroll" scroll-y="true" show="{{screen === 'profit'}}">
+        <div class="profit-panel">
+          <div class="scope-row">
+            <div class="profit-scope" onclick="toggleScope">
+              <text class="scope-name">{{scopeName}}</text>
+              <text class="scope-next" if="{{profitCodes.length > 0}}">{{scopeOpen ? '▲' : '▼'}}</text>
             </div>
-            <div class="tool" style="background-color: {{chartMode ? '#ffffff' : '#e7ebed'}};" onclick="setChartMode(true)">
-              <div class="glyph-bars">
-                <div class="glyph-bar glyph-bar-1" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
-                <div class="glyph-bar glyph-bar-2" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
-                <div class="glyph-bar glyph-bar-3" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+            <div class="tool-group">
+              <div class="tool" style="background-color: {{chartMode ? '#e7ebed' : '#ffffff'}};" onclick="setChartMode(false)">
+                <text class="tool-glyph" style="color: {{chartMode ? '#8a98a3' : '#176faf'}};">▦</text>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="filter-row">
-          <div class="periods">
-            <text class="period" for="{{periods}}" onclick="selectPeriod($item.id)"
-              style="color: {{profitPeriod === $item.id ? '#176faf' : '#68747d'}}; background-color: {{profitPeriod === $item.id ? '#ffffff' : '#f3f7f9'}};">{{$item.label}}</text>
-          </div>
-          <div class="tool-group">
-            <text class="tool-text" style="color: {{percentMode ? '#8a98a3' : '#176faf'}}; background-color: {{percentMode ? '#e7ebed' : '#ffffff'}};" onclick="setPercentMode(false)">¥</text>
-            <text class="tool-text" style="color: {{percentMode ? '#176faf' : '#8a98a3'}}; background-color: {{percentMode ? '#ffffff' : '#e7ebed'}};" onclick="setPercentMode(true)">%</text>
-          </div>
-        </div>
-
-        <div class="profit-card">
-          <div class="nav-row">
-            <text class="nav-arrow" onclick="shiftCalendar(-1)">‹</text>
-            <text class="nav-title">{{calendar.title}}</text>
-            <text class="nav-arrow" style="color: {{calendar.canNext ? '#20262a' : '#c2ccd3'}};" onclick="shiftCalendar(1)">›</text>
-          </div>
-
-          <div class="calendar" if="{{!chartMode && calendar.hasCells}}">
-            <div class="weekday-row" if="{{calendar.weekday}}">
-              <text class="weekday" for="{{weekdays}}">{{$item}}</text>
-            </div>
-            <div class="grid" style="height: {{calendar.gridHeight}}px;">
-              <div class="cell" for="{{calendar.cells}}" onclick="selectBucket($item.key)"
-                style="width: {{$item.width}}px; height: {{$item.height}}px; background-color: {{$item.bg}};">
-                <text class="cell-label" if="{{$item.label}}" style="color: {{$item.labelColor}};">{{$item.label}}</text>
-                <text class="cell-value" if="{{$item.valueText}}" style="color: {{$item.valueColor}};">{{$item.valueText}}</text>
-              </div>
-            </div>
-          </div>
-
-          <div class="profit-empty" if="{{!chartMode && !calendar.hasCells}}">
-            <text class="empty-title profit-empty-text">暂无收益</text>
-            <text class="empty-hint profit-empty-text">{{profitHint}}</text>
-          </div>
-
-          <div class="profit-data" if="{{chartMode && profitView.hasRows}}">
-            <text class="profit-date">{{profitView.dateText}}</text>
-            <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
-            <div class="profit-chart">
-              <div class="zero-line"></div>
-              <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
-                for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
-                <div class="chart-half chart-upper">
-                  <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up * 100 / 38}}%;"></div>
-                  <div class="bar-flat" if="{{$item.flat}}"></div>
-                </div>
-                <div class="chart-half">
-                  <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down * 100 / 38}}%;"></div>
+              <div class="tool" style="background-color: {{chartMode ? '#ffffff' : '#e7ebed'}};" onclick="setChartMode(true)">
+                <div class="glyph-bars">
+                  <div class="glyph-bar glyph-bar-1" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+                  <div class="glyph-bar glyph-bar-2" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
+                  <div class="glyph-bar glyph-bar-3" style="background-color: {{chartMode ? '#176faf' : '#8a98a3'}};"></div>
                 </div>
               </div>
             </div>
-            <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
-              <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
-              <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
-              <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
+          </div>
+
+          <div class="scope-options" if="{{scopeOpen}}">
+            <text class="scope-option" for="{{scopeOptions}}" onclick="toggleFund($item.code)"
+              style="background-color: {{$item.selected ? '#176faf' : '#e7ebed'}}; color: {{$item.selected ? '#ffffff' : '#68747d'}};">{{$item.name}}</text>
+          </div>
+
+          <div class="filter-row">
+            <div class="periods">
+              <text class="period" for="{{periods}}" onclick="selectPeriod($item.id)"
+                style="color: {{profitPeriod === $item.id ? '#176faf' : '#68747d'}}; background-color: {{profitPeriod === $item.id ? '#ffffff' : '#e7ebed'}};">{{$item.label}}</text>
+            </div>
+            <div class="tool-group">
+              <text class="tool-text" style="color: {{percentMode ? '#68747d' : '#176faf'}}; background-color: {{percentMode ? '#e7ebed' : '#ffffff'}};" onclick="setPercentMode(false)">¥</text>
+              <text class="tool-text" style="color: {{percentMode ? '#176faf' : '#68747d'}}; background-color: {{percentMode ? '#ffffff' : '#e7ebed'}};" onclick="setPercentMode(true)">%</text>
             </div>
           </div>
 
-          <div class="profit-empty" if="{{chartMode && !profitView.hasRows}}">
-            <text class="empty-title profit-empty-text">暂无收益</text>
-            <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+          <div class="profit-card" onswipe="swipeCalendar">
+            <div class="nav-row">
+              <text class="nav-arrow" onclick="shiftCalendar(-1)">‹</text>
+              <text class="nav-title">{{calendar.title}}</text>
+              <text class="nav-arrow" style="color: {{calendar.canNext ? '#20262a' : '#cdd3d5'}};" onclick="shiftCalendar(1)">›</text>
+            </div>
+
+            <div class="calendar" if="{{!chartMode && calendar.hasCells}}">
+              <div class="weekday-row" if="{{calendar.weekday}}">
+                <text class="weekday" for="{{weekdays}}">{{$item}}</text>
+              </div>
+              <div class="grid" style="height: {{calendar.gridHeight}}px;">
+                <div class="cell" for="{{calendar.cells}}" tid="slot" onclick="selectBucket($item.key, $item.slot)" onswipe="swipeCalendar"
+                  style="width: {{$item.width}}px; height: {{$item.height}}px; background-color: {{$item.bg}};">
+                  <text class="cell-label" if="{{$item.label}}" style="color: {{$item.labelColor}}; font-weight: {{$item.selected ? 'bold' : 'normal'}}; line-height: {{profitPeriod === 'week' ? 21 : 14}}px;">{{$item.label}}</text>
+                  <text class="cell-value" if="{{$item.valueText}}" style="color: {{$item.valueColor}}; font-size: {{profitPeriod === 'week' ? 16 : percentMode || $item.stale ? 11 : 13}}px; line-height: {{profitPeriod === 'week' ? 21 : 15}}px;">{{percentMode ? $item.percentText : $item.valueText}}</text>
+                </div>
+              </div>
+            </div>
+
+            <div class="profit-empty" if="{{!chartMode && !calendar.hasCells}}">
+              <text class="empty-title profit-empty-text">暂无收益</text>
+              <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+            </div>
+
+            <div class="profit-data" if="{{chartMode && profitView.hasRows}}">
+              <text class="profit-date">{{profitView.dateText}}</text>
+              <text class="profit-value text-tone-{{profitView.tone}}">{{profitView.amountText}}</text>
+              <div class="profit-chart">
+                <div class="zero-line"></div>
+                <div class="chart-column {{$item.selected ? 'chart-selected' : ''}}"
+                  for="{{profitView.bars}}" onclick="selectProfitBar($item.date)">
+                  <div class="chart-half chart-upper">
+                    <div class="bar-up" if="{{$item.up > 0}}" style="height: {{$item.up * 100 / 38}}%;"></div>
+                    <div class="bar-flat" if="{{$item.flat}}"></div>
+                  </div>
+                  <div class="chart-half">
+                    <div class="bar-down" if="{{$item.down > 0}}" style="height: {{$item.down * 100 / 38}}%;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="profit-pages" if="{{profitLastPage > 0 && profitStatus !== 'loading'}}">
+                <text class="page-action {{profitPage >= profitLastPage ? 'page-disabled' : ''}}" onclick="pageOlder">较早</text>
+                <text class="page-index">{{profitPage + 1}} / {{profitLastPage + 1}}</text>
+                <text class="page-action {{profitPage <= 0 ? 'page-disabled' : ''}}" onclick="pageNewer">较新</text>
+              </div>
+            </div>
+
+            <div class="profit-empty" if="{{chartMode && !profitView.hasRows}}">
+              <text class="empty-title profit-empty-text">暂无收益</text>
+              <text class="empty-hint profit-empty-text">{{profitHint}}</text>
+            </div>
           </div>
+
+          <div class="detail-card" if="{{!chartMode}}">
+            <div class="detail-head">
+              <text class="detail-title">{{calendar.detailTitle}}</text>
+              <text class="detail-range">{{calendar.detailRange}}</text>
+            </div>
+            <div class="detail-total" if="{{calendar.detailTotalText}}">
+              <text class="detail-total-value text-tone-{{calendar.detailTone}}">{{calendar.detailTotalText}}</text>
+              <text class="detail-total-pct" if="{{percentMode && calendar.detailPercentText}}">{{calendar.detailPercentText}}</text>
+            </div>
+            <div class="detail-row" for="{{calendar.detailRows}}">
+              <text class="detail-name">{{$item.name}}</text>
+              <text class="detail-amount text-tone-{{$item.tone}}">{{$item.amountText}}</text>
+            </div>
+            <text class="detail-end">{{calendar.hasDetail ? '没有更多了~' : '该区间暂无收益记录'}}</text>
+          </div>
+          <div class="tabs-clearance"></div>
+        </div>
+      </scroll>
+
+      <scroll class="content-scroll" scroll-y="true" show="{{screen === 'watchlist'}}">
+        <div class="list" if="{{hasItems}}">
+          <div class="row" for="{{items}}" onclick="openDetail($item.code)">
+            <div class="row-main">
+              <text class="row-name">{{$item.name}}</text>
+              <text class="row-meta">{{$item.metaText}}</text>
+            </div>
+            <div class="row-side">
+              <text class="row-change text-tone-{{$item.tone}}">{{$item.changeText}}</text>
+              <text class="row-status row-status-{{$item.statusTone}}" if="{{$item.statusText}}">{{$item.statusText}}</text>
+            </div>
+            <div class="row-divider"></div>
+          </div>
+          <div class="tabs-clearance"></div>
         </div>
 
-        <div class="detail-card" if="{{!chartMode}}">
-          <div class="detail-head">
-            <text class="detail-title">{{calendar.detailTitle}}</text>
-            <text class="detail-range">{{calendar.detailRange}}</text>
-          </div>
-          <div class="detail-total" if="{{calendar.detailTotalText}}">
-            <text class="detail-total-value text-tone-{{calendar.detailTone}}">{{calendar.detailTotalText}}</text>
-            <text class="detail-total-pct" if="{{percentMode && calendar.detailPercentText}}">{{calendar.detailPercentText}}</text>
-          </div>
-          <div class="detail-row" for="{{calendar.detailRows}}">
-            <text class="detail-name">{{$item.name}}</text>
-            <text class="detail-amount text-tone-{{$item.tone}}">{{$item.amountText}}</text>
-          </div>
-          <text class="detail-end">没有更多了~</text>
+        <div class="empty" if="{{!hasItems}}">
+          <text class="empty-title">{{emptyTitle}}</text>
+          <text class="empty-hint">{{emptyHint}}</text>
         </div>
-      </div>
-    </scroll>
+      </scroll>
 
-    <scroll class="content-scroll" scroll-y="true" if="{{screen === 'watchlist'}}">
-      <div class="list" if="{{hasItems}}">
-        <div class="row" for="{{items}}" onclick="openDetail($item.code)">
-          <div class="row-main">
-            <text class="row-name">{{$item.name}}</text>
-            <text class="row-meta">{{$item.metaText}}</text>
-          </div>
-          <div class="row-side">
-            <text class="row-change text-tone-{{$item.tone}}">{{$item.changeText}}</text>
-            <text class="row-status row-status-{{$item.statusTone}}" if="{{$item.statusText}}">{{$item.statusText}}</text>
-          </div>
-          <div class="row-divider"></div>
+      <scroll class="content-scroll" scroll-y="true" if="{{screen === 'settings'}}">
+        <div class="settings-card">
+          <text class="settings-label">更新档位</text>
+          <text class="settings-value">{{modeLabel}}</text>
+          <text class="settings-note">在手机端设置档位、添加基金和维护份额。</text>
+          <text class="settings-value">同步日志</text>
+          <text class="log-send" onclick="sendLogs('manual')">发送日志到手机</text>
+          <text class="settings-note">{{logHint}}</text>
+          <text class="log-row" for="{{logRows}}">{{$item}}</text>
         </div>
-      </div>
-
-      <div class="empty" if="{{!hasItems}}">
-        <text class="empty-title">{{emptyTitle}}</text>
-        <text class="empty-hint">{{emptyHint}}</text>
-      </div>
-    </scroll>
-
-    <div class="settings-card" if="{{screen === 'settings'}}">
-      <text class="settings-label">更新档位</text>
-      <text class="settings-value">{{modeLabel}}</text>
-      <text class="settings-note">在手机端设置档位、添加基金和维护份额。</text>
-    </div>
+      </scroll>
+    </stack>
 
     <div class="tabs" if="{{screen !== 'settings'}}">
       <div class="tab {{screen === 'profit' ? 'tab-active' : ''}}" onclick="switchScreen('profit')">
@@ -169,17 +184,27 @@ import storage from "@system.storage"
 import router from "@system.router"
 import fundState from "../../common/fund-state.cjs"
 
-const { sanitizeFundSnapshot, sanitizeProfit, sanitizeCalendar, createProfitView, createCalendarView, createListView, createEmptyView, formatAge } = fundState
+const { sanitizeFundSnapshot, sanitizeProfit, sanitizeCalendar, createProfitView, aggregateCalendar, localProfitPage,
+  buildCalendarGrid, selectCalendarBucket, createListView, createEmptyView, formatAge } = fundState
 const CACHE_KEY = "fund-band-snapshot-v1"
 const PROFIT_CACHE_PREFIX = "fund-band-profit-"
-const CALENDAR_CACHE_KEY = "fund-band-calendar-v1"
+const CALENDAR_CACHE_KEY = "fund-band-calendar-all-v2"
 const DETAIL_KEY = "fund-selected-code"
+const LOG_KEY = "fund-sync-log-v1"
 const REQUEST_TIMEOUT = 5000
 const RETRY_DELAY = 8000
 const POLL_INTERVAL = 60000
 const FRESH_MAX_AGE = 30 * 60 * 1000
 const YEAR_WINDOW = 9
 const connection = interconnect.instance()
+// 历史序列和按日期索引的收益不放进响应式视图，只渲染当前页。
+let allCalendar = null
+let scopeCalendar = null
+let calendarBuckets = {}
+let chartDates = null
+let parts = []
+let received = 0
+let logs = []
 
 function pad2(value) {
   return String(value).padStart(2, "0")
@@ -204,7 +229,7 @@ function shiftAnchor(period, anchor, delta) {
 }
 
 function parseMessage(event) {
-  const raw = event && event.data !== undefined ? event.data : event
+  const raw = event && event.type !== "fund_part" && event.data !== undefined ? event.data : event
   if (typeof raw === "string") {
     try {
       return JSON.parse(raw)
@@ -247,9 +272,15 @@ export default {
     percentMode: false,
     anchorKey: "",
     bucketKey: null,
-    calendarData: null,
-    calendar: createCalendarView([], "day", defaultAnchor("day"), todayText(), null, []),
+    calendar: buildCalendarGrid({}, "day", defaultAnchor("day"), todayText(), null, []),
+    scopeOpen: false,
+    calendarNeedsSync: true,
+    scopeOptions: [],
+    selectedCodes: [],
     scopeName: "自选合计",
+    logRows: [],
+    logHint: "手机设置中可获取双端日志",
+    logTimer: null,
     destroyed: false,
     visible: false,
     connected: false,
@@ -266,6 +297,8 @@ export default {
     snapshotStatusText: "读取中",
     snapshotStatusTone: "warning",
     lastSnapshotAtMs: 0,
+    lastProfitAtMs: 0,
+    navigationTimer: null,
     emptyTitle: "暂无数据",
     emptyHint: "打开手机添加基金",
     timeoutTimer: null,
@@ -275,8 +308,25 @@ export default {
   },
 
   onInit() {
+    allCalendar = null
+    scopeCalendar = null
+    calendarBuckets = {}
+    chartDates = null
+    logs = []
+    storage.get({
+      key: LOG_KEY, default: "",
+      success: value => {
+        if (this.destroyed || !value) return
+        try {
+          const saved = JSON.parse(value)
+          if (Array.isArray(saved)) logs = saved.filter(line => typeof line === "string" && line.length <= 64).concat(logs).slice(-24)
+          if (this.screen === "settings") this.showLogs()
+        } catch (error) {}
+      }
+    })
     connection.onopen = () => {
       if (this.destroyed) return
+      this.recordLog("链路打开")
       this.connectionCheckSequence += 1
       this.connected = true
       if (this.visible) this.requestSnapshot(false)
@@ -289,17 +339,54 @@ export default {
     this.loadCalendarCache()
   },
 
+  recordLog(event, code) {
+    const suffix = Number.isSafeInteger(code) ? " " + code : ""
+    logs.push(Date.now() + " #" + this.requestSequence + " " + event + suffix)
+    if (logs.length > 24) logs.shift()
+    if (this.screen === "settings") this.showLogs()
+    storage.set({ key: LOG_KEY, value: JSON.stringify(logs) })
+  },
+
+  showLogs() {
+    this.logRows = logs.slice().reverse().map(line => {
+      const time = new Date(Number(line.slice(0, 13)))
+      return pad2(time.getHours()) + ":" + pad2(time.getMinutes()) + ":" + pad2(time.getSeconds()) + line.slice(13)
+    })
+  },
+
+  sendLogs(nonce) {
+    const manual = nonce === "manual"
+    if (manual && this.logTimer) return
+    const finish = (ok, code) => {
+      if (this.destroyed) return
+      if (!ok) this.recordLog("日志发送失败", code)
+      if (!manual) return
+      clearTimeout(this.logTimer)
+      this.logTimer = null
+      this.logHint = ok ? "已发送，请在手机设置中获取" : "发送失败，可拍照保留下方日志"
+    }
+    if (manual) {
+      this.logHint = "正在发送…"
+      this.logTimer = setTimeout(() => finish(false), REQUEST_TIMEOUT)
+    }
+    try {
+      connection.send({
+        data: { type: "fund_logs", nonce, lines: logs.slice() },
+        success: () => finish(true),
+        fail: (error, code) => finish(false, code || (error && error.code))
+      })
+    } catch (error) {
+      finish(false, error.code)
+    }
+  },
+
   onShow() {
     if (this.destroyed) return
     const shortcutCode = this.$app.$def.profitShortcutCode
     if (shortcutCode) {
       this.$app.$def.profitShortcutCode = ""
       this.switchScreen("profit")
-      this.profitCode = shortcutCode
-      this.profitPage = 0
-      this.profitLastPage = 0
-      this.updateScopeName()
-      this.changeProfitQuery()
+      this.setScope([shortcutCode])
     }
     this.visible = true
     this.startFreshnessTimer()
@@ -312,6 +399,7 @@ export default {
     const isCurrent = () => !this.destroyed && this.visible && sequence === this.connectionCheckSequence
     const unavailable = (code) => {
       if (!isCurrent()) return
+      this.recordLog("链路未就绪", code)
       this.connected = false
       const fallback = connectionErrorLabel(code, "等待手机连接")
       if (!manual || typeof connection.diagnosis !== "function") {
@@ -323,6 +411,7 @@ export default {
         timeout: 5000,
         success: (result) => {
           if (!isCurrent()) return
+          this.recordLog("连接诊断", result.status)
           if (result.status === 0) {
             this.connected = true
             this.requestSnapshot(manual)
@@ -351,6 +440,7 @@ export default {
 
   handleLinkFailure(code, fallback) {
     if (this.destroyed) return
+    this.recordLog(fallback, code)
     this.connectionCheckSequence += 1
     this.connected = false
     this.finishRequest()
@@ -368,6 +458,7 @@ export default {
 
   onDestroy() {
     this.destroyed = true
+    if (this.logTimer) clearTimeout(this.logTimer)
     this.onHide()
     connection.onopen = null
     connection.onclose = null
@@ -414,13 +505,18 @@ export default {
 
   applySnapshot(snapshot, fresh) {
     const view = createListView(snapshot)
+    const changed = this.items.length !== view.items.length || this.items.some((item, i) =>
+      item.code !== view.items[i].code || item.name !== view.items[i].name)
     this.items = view.items
     this.hasItems = view.hasItems
     this.modeLabel = view.modeLabel
     this.emptyTitle = "暂无数据"
     this.emptyHint = "手机自选为空，打开手机添加基金"
-    this.updateScopeName()
-    this.refreshCalendar()
+    if (!fresh && snapshot.profit) this.profitCodes = snapshot.profit.codes
+    if (changed || !fresh) {
+      this.updateScopeName()
+      if (allCalendar || scopeCalendar) this.showCalendarPage()
+    }
     if (fresh) {
       this.lastSnapshotAtMs = Date.now()
       this.snapshotStatusText = "已同步"
@@ -430,29 +526,38 @@ export default {
 
   requestSnapshot(manual) {
     if (this.destroyed || !this.visible || this.refreshing || !this.connected) return
+    this.cancelNavigationSync()
     this.refreshing = true
     this.requestSequence += 1
     this.requestNonce = "fund-" + Date.now() + "-" + this.requestSequence
     const nonce = this.requestNonce
     this.clearRetryTimer()
     if (!this.hasItems || manual) this.showStatus("同步中", "warning")
-    const data = { type: "fund_request", version: 1, nonce: nonce, refresh: !!manual }
+    const data = { type: "fund_request", version: 1, nonce: nonce, refresh: !!manual, parts: true }
     if (this.screen === "profit") {
+      this.lastProfitAtMs = 0
       data.profitPeriod = this.profitPeriod
       data.profitCode = this.profitCode
+      if (this.selectedCodes.length > 1) data.profitCodes = this.selectedCodes.slice()
       data.profitPage = this.profitPage
-      // 日历序列体积大，只在本地没有缓存或手动刷新时才要
-      data.profitCalendar = !this.calendarData || !!manual
+      // 普通多选先从全量缓存取金额；组合收益率需要手机按持仓重新加权。
+      data.profitCalendar = !!manual || this.calendarNeedsSync || (!scopeCalendar && !allCalendar) ||
+        (this.percentMode && this.selectedCodes.length > 0 && !scopeCalendar)
     }
 
+    this.recordLog(data.profitCalendar ? "请求日历" : data.profitPeriod ? "请求收益" : "请求自选")
     let sent = false
     this.timeoutTimer = setTimeout(() => {
       if (this.destroyed || this.requestNonce !== nonce) return
-      this.handleLinkFailure(undefined, sent ? "手机未回传" : "发送超时")
-    }, REQUEST_TIMEOUT)
+      if (sent) this.replyTimeout("手机未回传")
+      else this.handleLinkFailure(undefined, "发送超时")
+    }, data.profitCalendar ? 10000 : REQUEST_TIMEOUT)
     connection.send({
       data: data,
-      success: () => { sent = true },
+      success: () => {
+        sent = true
+        if (this.requestNonce === nonce) this.recordLog("请求已发送")
+      },
       fail: (error, code) => {
         if (this.destroyed || !this.visible || this.requestNonce !== nonce) return
         this.handleLinkFailure(code || (error && error.code), "请求发送失败")
@@ -466,16 +571,58 @@ export default {
   },
 
   finishRequest() {
+    this.cancelNavigationSync()
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer)
     this.timeoutTimer = null
     this.refreshing = false
     this.requestNonce = ""
+    parts = []
+    received = 0
+  },
+
+  replyTimeout(reason) {
+    this.recordLog(reason)
+    this.finishRequest()
+    this.showStatus(reason, "danger")
   },
 
   handleMessage(message) {
-    if (this.destroyed || !this.requestNonce || !message || message.nonce !== this.requestNonce) return
+    if (this.destroyed || !message) return
+    if (message.type === "fund_log_request" && typeof message.nonce === "string" && /^log-\d{1,16}$/.test(message.nonce)) {
+      this.sendLogs(message.nonce)
+      return
+    }
+    if (!this.requestNonce || message.nonce !== this.requestNonce) return
+    if (message.type === "fund_part") {
+      const { nonce, index, count, data } = message
+      if (!Number.isSafeInteger(count) || count < 2 || count > 96 || (parts.length && parts.length !== count) ||
+          !Number.isSafeInteger(index) || index < 0 || index >= count ||
+          typeof data !== "string" || !data.length || data.length > 1750) {
+        this.replyTimeout("分片异常")
+        return
+      }
+      if (!parts.length) parts = new Array(count)
+      if (parts[index] !== undefined) return
+      parts[index] = data
+      received++
+      if (received === 1) this.recordLog("接收分片", count)
+      if (received < count) {
+        this.showStatus("接收中 " + received + "/" + count, "warning")
+        clearTimeout(this.timeoutTimer)
+        this.timeoutTimer = setTimeout(() => {
+          if (this.requestNonce === nonce) this.replyTimeout("分片超时 " + received + "/" + count)
+        }, REQUEST_TIMEOUT)
+        return
+      }
+      message = parseMessage(parts.join(""))
+      if (!message || message.nonce !== nonce) {
+        this.replyTimeout("分片合并失败")
+        return
+      }
+    }
     this.finishRequest()
     if (message.type !== "fund_snapshot") {
+      this.recordLog("同步数据异常")
       this.showStatus("同步数据异常", "danger")
       return
     }
@@ -483,31 +630,43 @@ export default {
     try {
       snapshot = sanitizeFundSnapshot(message)
       this.applySnapshot(snapshot, true)
-      storage.set({ key: CACHE_KEY, value: JSON.stringify(message) })
+      // 行情缓存不重复写入整段日历。
+      const cached = Object.assign({}, message)
+      if (cached.profit) {
+        cached.profit = Object.assign({}, cached.profit)
+        delete cached.profit.calendar
+      }
+      storage.set({ key: CACHE_KEY, value: JSON.stringify(cached) })
       if (this.screen === "profit") {
         const data = snapshot.profit
         if (data && data.period === this.profitPeriod && data.code === this.profitCode) {
+          if (this.selectedCodes.some(code => data.codes.indexOf(code) < 0)) {
+            this.profitCodes = data.codes
+            this.setScope(this.selectedCodes.filter(code => data.codes.indexOf(code) >= 0))
+            return
+          }
+          const changed = data.codes.join() !== this.profitCodes.join()
+          this.calendarNeedsSync = snapshot.refreshing || data.status === "loading" || (changed && !data.calendar)
           this.applyProfit(data)
-          if (data.status !== "loading") storage.set({ key: this.profitCacheKey(), value: JSON.stringify(data) })
+          if (changed && !data.calendar && !snapshot.refreshing && data.status !== "loading") this.requestSnapshot(false)
+          if (data.status !== "loading") storage.set({ key: this.profitCacheKey(), value: JSON.stringify(cached.profit) })
         } else if (!data) {
           this.profitHint = "更新手机端后可同步收益"
         }
-        if (data && data.calendar) {
-          this.calendarData = data.calendar
-          this.refreshCalendar()
-          storage.set({ key: CALENDAR_CACHE_KEY, value: JSON.stringify(data.calendar) })
-        }
       }
     } catch (error) {
+      this.recordLog("快照处理失败")
       this.showStatus("数据异常", "danger")
       return
     }
+    this.recordLog(snapshot.profit ? "收到收益" : "收到自选", snapshot.profit && snapshot.profit.calendar ? snapshot.profit.calendar.length : 0)
     if (snapshot.refreshing || (snapshot.profit && snapshot.profit.status === "loading")) {
       this.showStatus("检查中", "warning")
       this.scheduleRetry()
     } else if (snapshot.profit && snapshot.profit.status === "partial") {
       this.showStatus("部分数据", "warning")
     } else {
+      if (snapshot.profit) this.lastProfitAtMs = this.lastSnapshotAtMs
       this.showStatus("已同步", "healthy")
     }
   },
@@ -579,17 +738,39 @@ export default {
     this.pollTimer = null
   },
 
+  cancelNavigationSync() {
+    if (this.navigationTimer) clearTimeout(this.navigationTimer)
+    this.navigationTimer = null
+  },
+
+  queueNavigationSync() {
+    if (!this.connected || !this.visible) return
+    // 先显示本地内容，连续翻页只请求最后一页。
+    this.navigationTimer = setTimeout(() => {
+      this.navigationTimer = null
+      this.requestSnapshot(false)
+    }, 160)
+  },
+
   switchScreen(screen) {
     if (this.screen === screen) return
     this.finishRequest()
     this.clearRetryTimer()
     this.screen = screen
     this.screenTitle = screen === "profit" ? "收益" : screen === "watchlist" ? "自选" : "设置"
-    if (screen !== "settings") this.requestSnapshot(false)
+    if (screen === "settings") return
+    const profit = screen === "profit"
+    const lastSync = profit ? this.lastProfitAtMs : this.lastSnapshotAtMs
+    if (Date.now() - lastSync >= POLL_INTERVAL || (profit && this.calendarNeedsSync)) {
+      this.queueNavigationSync()
+    } else if (this.connected) {
+      this.showStatus("已同步", "healthy")
+    }
   },
 
   openSettings() {
     this.previousScreen = this.screen
+    this.showLogs()
     this.switchScreen("settings")
   },
 
@@ -598,7 +779,7 @@ export default {
   },
 
   profitCacheKey() {
-    return PROFIT_CACHE_PREFIX + this.profitPeriod + "-" + (this.profitCode || "all") + "-" + this.profitPage
+    return PROFIT_CACHE_PREFIX + this.profitPeriod + "-" + (this.selectedCodes.join("+") || "all") + "-" + this.profitPage
   },
 
   loadProfitCache() {
@@ -609,7 +790,8 @@ export default {
       success: (value) => {
         if (this.destroyed || !value || this.profitData || this.profitCacheKey() !== key) return
         try {
-          const data = sanitizeProfit(JSON.parse(value))
+          const raw = JSON.parse(value)
+          const data = sanitizeProfit(raw, raw.detail ? 3 : 2)
           if (data.period === this.profitPeriod && data.code === this.profitCode && data.page === this.profitPage) this.applyProfit(data)
         } catch (error) {
           this.profitHint = "等待手机重新同步"
@@ -623,12 +805,12 @@ export default {
       key: CALENDAR_CACHE_KEY,
       default: "",
       success: (value) => {
-        if (this.destroyed || !value || this.calendarData) return
+        if (this.destroyed || !value || allCalendar) return
         try {
-          this.calendarData = sanitizeCalendar(JSON.parse(value))
+          allCalendar = sanitizeCalendar(JSON.parse(value))
           this.refreshCalendar()
         } catch (error) {
-          this.calendarData = null
+          allCalendar = null
         }
       },
       fail: () => {}
@@ -636,9 +818,15 @@ export default {
   },
 
   refreshCalendar() {
+    calendarBuckets = aggregateCalendar(scopeCalendar || allCalendar, this.profitPeriod, this.selectedCodes)
+    chartDates = null
+    this.showCalendarPage()
+  },
+
+  showCalendarPage() {
     if (!this.anchorKey) this.anchorKey = defaultAnchor(this.profitPeriod)
-    this.calendar = createCalendarView(
-      this.calendarData, this.profitPeriod, this.anchorKey, todayText(), this.bucketKey, this.items
+    this.calendar = buildCalendarGrid(
+      calendarBuckets, this.profitPeriod, this.anchorKey, todayText(), this.bucketKey, this.items
     )
   },
 
@@ -649,6 +837,17 @@ export default {
   setPercentMode(percent) {
     if (percent && this.profitPeriod !== "day") return
     this.percentMode = !!percent
+    if (percent && this.selectedCodes.length && !scopeCalendar) {
+      this.finishRequest()
+      this.requestSnapshot(false)
+    }
+  },
+
+  swipeCalendar(event) {
+    if (this.chartMode || this.screen !== "profit") return
+    if (event.direction !== "left" && event.direction !== "right") return
+    if (event.stopPropagation) event.stopPropagation()
+    this.shiftCalendar(event.direction === "left" ? 1 : -1)
   },
 
   shiftCalendar(delta) {
@@ -657,28 +856,51 @@ export default {
     if (delta > 0 && !this.calendar.canNext) return
     this.anchorKey = next
     this.bucketKey = null
-    this.refreshCalendar()
+    this.showCalendarPage()
   },
 
-  selectBucket(key) {
+  selectBucket(key, slot) {
     if (!key) return
-    this.bucketKey = key
-    this.refreshCalendar()
+    selectCalendarBucket(this.calendar, key, calendarBuckets, this.profitPeriod, this.items, slot)
+    if (this.calendar.detailKey === key) this.bucketKey = key
   },
 
   updateScopeName() {
     const fund = this.items.find((item) => item.code === this.profitCode)
-    this.scopeName = fund ? fund.name : this.profitCode || "自选合计"
+    this.scopeName = fund ? fund.name : this.profitCode ||
+      (this.selectedCodes.length && this.selectedCodes.length < this.profitCodes.length
+        ? "已选 " + this.selectedCodes.length + " 只" : "自选合计")
+    this.scopeOptions = [{ code: "", name: "全部", selected: !this.selectedCodes.length }].concat(
+      this.items.filter(item => this.profitCodes.indexOf(item.code) >= 0).map(item => ({
+        code: item.code, name: item.name, selected: this.selectedCodes.indexOf(item.code) >= 0
+      }))
+    )
   },
 
   applyProfit(data) {
     this.profitCodes = data.codes
+    this.updateScopeName()
+    if (data.calendar && (data.status !== "loading" || data.calendar.length)) {
+      if (this.selectedCodes.length) {
+        scopeCalendar = data.calendar
+      } else {
+        allCalendar = data.calendar
+        storage.set({ key: CALENDAR_CACHE_KEY, value: JSON.stringify(allCalendar) })
+      }
+      this.refreshCalendar()
+    }
     this.profitPage = data.page
     this.profitLastPage = data.lastPage
     this.profitStatus = data.status
+    // 旧手机端忽略多选请求时，不能把全量图表当作所选组合。
+    if (this.selectedCodes.length > 1 && (!data.detail || data.detail.length !== data.rows.length || data.detail.some(row =>
+      row.funds.some(fund => this.selectedCodes.indexOf(fund.code) < 0)))) {
+      this.showLocalChart()
+      return
+    }
     if (data.status !== "loading" || data.rows.length || !this.profitView.hasRows) {
-      this.profitData = data
-      this.profitView = createProfitView(data, this.profitView.date, this.items)
+      this.profitData = { period: data.period, rows: data.rows, detail: data.detail }
+      this.profitView = createProfitView(this.profitData, this.profitView.date, this.items)
     }
     this.profitHint = data.status === "loading" ? "正在同步收益"
       : data.status === "partial" ? "部分历史行情未更新"
@@ -702,41 +924,65 @@ export default {
     this.changeProfitQuery()
   },
 
-  cycleProfitCode() {
-    if (!this.profitCodes.length) return
-    const options = [null].concat(this.profitCodes)
-    this.profitCode = options[(options.indexOf(this.profitCode) + 1) % options.length]
+  toggleScope() {
+    if (this.profitCodes.length) this.scopeOpen = !this.scopeOpen
+  },
+
+  toggleFund(code) {
+    if (!code) {
+      this.scopeOpen = false
+      this.setScope([])
+      return
+    }
+    const selected = this.selectedCodes
+    this.setScope(selected.indexOf(code) >= 0 ? selected.filter(item => item !== code) : selected.concat(code))
+  },
+
+  setScope(codes) {
+    this.selectedCodes = codes
+    this.profitCode = codes.length === 1 ? codes[0] : null
     this.profitPage = 0
     this.profitLastPage = 0
-    this.bucketKey = null
-    // 换了基金，日历序列也要重新要
-    this.calendarData = null
+    scopeCalendar = null
     this.updateScopeName()
     this.refreshCalendar()
     this.changeProfitQuery()
   },
 
-  changeProfitQuery() {
+  showLocalChart() {
+    if (!chartDates) chartDates = Object.keys(calendarBuckets).sort().reverse()
+    this.profitData = localProfitPage(calendarBuckets, this.profitPeriod, this.profitPage, chartDates)
+    this.profitLastPage = Math.max(this.profitLastPage, this.profitData.lastPage)
+    this.profitView = createProfitView(this.profitData)
+  },
+
+  changeProfitQuery(paging) {
     this.finishRequest()
     this.clearRetryTimer()
-    this.profitData = null
+    this.lastProfitAtMs = 0
     this.profitStatus = ""
-    this.profitView = createProfitView(null)
     this.profitHint = this.connected ? "正在同步收益" : "等待手机同步"
-    this.loadProfitCache()
-    this.requestSnapshot(false)
+    if (scopeCalendar || allCalendar) {
+      this.showLocalChart()
+    } else {
+      this.profitData = null
+      this.profitView = createProfitView(null)
+      this.loadProfitCache()
+    }
+    if (paging) this.queueNavigationSync()
+    else this.requestSnapshot(false)
   },
 
   pageOlder() {
     if (this.profitPage >= this.profitLastPage) return
     this.profitPage += 1
-    this.changeProfitQuery()
+    this.changeProfitQuery(true)
   },
 
   pageNewer() {
     if (this.profitPage <= 0) return
     this.profitPage -= 1
-    this.changeProfitQuery()
+    this.changeProfitQuery(true)
   },
 
   openDetail(code) {
@@ -757,13 +1003,13 @@ export default {
    内缩交给子元素的宽度/margin 完成。这样运行时无论把 width 解释成
    content-box 还是 border-box，结果都一致——之前卡片写 290 + 11 内距，
    实际只画出 290，于是整体左移、右侧空出一条，就是踩了这个歧义。
-   纵向预算：24 顶垫 | 38 标题 | 18+4 状态 | 334 内容 | 6+44 标签栏 | 12 底垫 = 480
-   内容 334 = 42 范围行 | 8+36+2 周期行 | 246 卡片
+   纵向预算：24 顶垫 | 38 标题 | 18+4 状态 | 396 滚动区 = 480，底栏悬浮在滚动区上方。
    卡片 246 = 30 导航 | 6 间距 | 16 星期 | 192 网格（6 行 × 30 高 + 上下各 1 间距） */
 .page {
+  position: relative;
   width: 336px;
   height: 480px;
-  background-color: #eaf0f3;
+  background-color: #eef2ee;
   flex-direction: column;
   align-items: center;
 }
@@ -796,7 +1042,7 @@ export default {
   width: 34px;
   height: 34px;
   border-radius: 17px;
-  background-color: #f3f7f9;
+  background-color: #f8fbfb;
   align-items: center;
   justify-content: center;
 }
@@ -847,7 +1093,7 @@ export default {
 
 .status-label,
 .status-time {
-  color: #52616d;
+  color: #68747d;
   font-size: 14px;
   line-height: 18px;
 }
@@ -856,9 +1102,9 @@ export default {
   margin-left: 6px;
 }
 
-.content-scroll {
+.content-stack, .content-scroll {
   width: 312px;
-  height: 334px;
+  height: 396px;
   flex-shrink: 0;
   flex-direction: column;
 }
@@ -896,7 +1142,7 @@ export default {
 
 .scope-name {
   width: 140px;
-  color: #425866;
+  color: #176faf;
   font-size: 19px;
   font-weight: bold;
   lines: 1;
@@ -905,8 +1151,26 @@ export default {
 
 .scope-next {
   color: #176faf;
-  font-size: 26px;
+  font-size: 14px;
   line-height: 26px;
+}
+
+.scope-options {
+  width: 312px;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.scope-option {
+  width: 312px;
+  height: 36px;
+  line-height: 36px;
+  border-radius: 18px;
+  margin-top: 4px;
+  font-size: 16px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
 }
 
 /* 第二行：周期 + 金额/百分比 */
@@ -927,7 +1191,7 @@ export default {
   flex-direction: row;
   align-items: center;
   border-radius: 18px;
-  background-color: #f3f7f9;
+  background-color: #e7ebed;
 }
 
 .period {
@@ -935,7 +1199,7 @@ export default {
   height: 32px;
   line-height: 32px;
   border-radius: 16px;
-  background-color: #f3f7f9;
+  background-color: #e7ebed;
   margin-left: 2px;
   margin-right: 2px;
   font-size: 17px;
@@ -944,7 +1208,7 @@ export default {
 }
 
 .period-active {
-  background-color: #e1eef8;
+  background-color: #ffffff;
 }
 
 .tool-group {
@@ -1012,7 +1276,7 @@ export default {
   width: 44px;
   height: 30px;
   border-radius: 15px;
-  color: #8a98a3;
+  color: #68747d;
   font-size: 19px;
   font-weight: bold;
   line-height: 30px;
@@ -1034,8 +1298,9 @@ export default {
   align-items: center;
 }
 
-.profit-card {
+.profit-card, .detail-card {
   width: 312px;
+  background-color: #f8fbfb;
 }
 
 .nav-row {
@@ -1051,7 +1316,7 @@ export default {
   width: 30px;
   height: 30px;
   border-radius: 15px;
-  background-color: #f3f7f9;
+  background-color: #ffffff;
   color: #20262a;
   font-size: 21px;
   line-height: 28px;
@@ -1120,7 +1385,7 @@ export default {
 }
 
 .label-future {
-  color: #b3bec6;
+  color: #b7bec2;
 }
 
 .label-on {
@@ -1140,15 +1405,15 @@ export default {
 }
 
 .cell-up {
-  background-color: #fbe6e5;
+  background-color: #f2e5e4;
 }
 
 .cell-down {
-  background-color: #e2f2ea;
+  background-color: #ddece7;
 }
 
 .cell-today {
-  background-color: #eceff1;
+  background-color: #e9ecec;
 }
 
 .cell-future {
@@ -1168,7 +1433,7 @@ export default {
 }
 
 .cell-selected-flat {
-  background-color: #36516a;
+  background-color: #d9e7f0;
 }
 
 /* ---- 图表视图：18 + 40 + 76 + 22 = 156 ---- */
@@ -1324,7 +1589,6 @@ export default {
 
 /* ---- 当日明细卡（滚动出现） ---- */
 .detail-card {
-  width: 312px;
   margin-top: 8px;
 }
 
@@ -1376,7 +1640,7 @@ export default {
 
 .detail-name {
   width: 196px;
-  color: #52616d;
+  color: #20262a;
   font-size: 15px;
   lines: 1;
   text-overflow: ellipsis;
@@ -1391,7 +1655,7 @@ export default {
 .detail-end {
   width: 290px;
   margin-top: 6px;
-  color: #8a98a3;
+  color: #68747d;
   font-size: 13px;
   text-align: center;
 }
@@ -1502,27 +1766,33 @@ export default {
   align-items: center;
 }
 
-/* ---- 底部标签栏 ---- */
-.tabs {
-  width: 220px;
-  height: 44px;
-  margin-top: 6px;
-  padding: 0px;
-  border-radius: 24px;
-  background-color: #f3f7f9;
-  border-width: 0px;
-  border-style: solid;
-  border-color: #e2e9ed;
+/* 滚动到底时，最后一行与悬浮栏之间保留 10px。 */
+.tabs-clearance {
+  height: 72px;
   flex-shrink: 0;
+}
+
+.tabs {
+  position: absolute;
+  left: 18px;
+  bottom: 12px;
+  width: 300px;
+  height: 50px;
+  border-radius: 25px;
+  background-color: #f8fbfb;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #ffffff;
+  box-shadow: 0px 4px 10px 0px rgba(26, 39, 48, 0.24);
   flex-direction: row;
   align-items: center;
+  justify-content: center;
 }
 
 .tab {
-  flex: 1;
-  height: 40px;
-  margin: 2px;
-  border-radius: 20px;
+  width: 146px;
+  height: 42px;
+  border-radius: 21px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -1530,7 +1800,7 @@ export default {
 
 .tab-active {
   background-color: #f9fbfb;
-  box-shadow: 0px 1px 3px 0px rgba(42, 70, 88, 0.18);
+  box-shadow: 0px 1px 4px 0px rgba(26, 39, 48, 0.20);
 }
 
 .tab-icon {
@@ -1555,6 +1825,7 @@ export default {
 /* ---- 设置页 ---- */
 .settings-card {
   width: 312px;
+  flex-shrink: 0;
   padding: 0px;
 }
 
@@ -1572,6 +1843,27 @@ export default {
 }
 
 .settings-note {
+  width: 284px;
+  font-size: 15px;
   line-height: 22px;
+}
+
+.log-send {
+  width: 260px;
+  height: 40px;
+  line-height: 40px;
+  text-align: center;
+  font-size: 18px;
+  color: #ffffff;
+  background-color: #176faf;
+  border-radius: 20px;
+  margin-bottom: 6px;
+}
+
+.log-row {
+  width: 284px;
+  font-size: 14px;
+  line-height: 24px;
+  color: #20262a;
 }
 </style>

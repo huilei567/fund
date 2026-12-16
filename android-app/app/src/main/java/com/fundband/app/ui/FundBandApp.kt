@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -42,9 +43,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundAppState
+import com.fundband.app.data.FundEntry
 import com.fundband.app.data.FundKind
 import com.fundband.app.data.UpdateMode
+import com.fundband.app.data.dailyProfit
+import com.fundband.app.runtime.LogSource
 import kotlinx.coroutines.delay
+import java.time.LocalDate
+
+internal fun backupFileName(entries: List<FundEntry>, codes: Set<String>, date: LocalDate): String {
+  val invalid = Regex("""[\\/:*?"<>|\p{Cntrl}]+""")
+  val names = entries.filter { it.fund.code in codes }.joinToString("-") { (fund) ->
+    fund.name.replace(invalid, "_").trim().ifBlank { fund.code.substringBefore('.') }
+  }
+  return "$names-$date.json"
+}
 
 private enum class FundTab(val label: String, val icon: ImageVector) {
   Profit("收益", Icons.Filled.DateRange),
@@ -66,10 +79,11 @@ fun FundBandApp(
   onTogglePlan: (String, String) -> Unit,
   onExportBackup: (android.net.Uri, Set<String>) -> Unit,
   onImportBackup: (android.net.Uri) -> Unit,
-  onRefreshProfit: (String?, Boolean) -> Unit,
+  onRefreshProfit: (Set<String>, Boolean) -> Unit,
   onModeChange: (UpdateMode) -> Unit,
   onCheckDataSources: () -> Unit,
   onCheckBand: () -> Unit,
+  onGetSyncLogs: suspend (LogSource) -> String,
   onManualRefresh: () -> Unit,
   onLoadDemo: () -> Unit,
   onClearNotice: () -> Unit,
@@ -98,7 +112,7 @@ fun FundBandApp(
 
   LaunchedEffect(tab, showSettings, detailEntry?.fund?.code, nowMs / (30 * 60_000L)) {
     val code = detailEntry?.fund?.code
-    if (!showSettings && (code != null || tab == FundTab.Profit)) onRefreshProfit(code, false)
+    if (!showSettings && (code != null || tab == FundTab.Profit)) onRefreshProfit(setOfNotNull(code), false)
   }
 
   LaunchedEffect(state.notice) {
@@ -125,6 +139,7 @@ fun FundBandApp(
           onModeChange = onModeChange,
           onCheckDataSources = onCheckDataSources,
           onCheckBand = onCheckBand,
+          onGetSyncLogs = onGetSyncLogs,
           onLoadDemo = onLoadDemo,
           onBack = { showSettings = false },
         )
@@ -135,7 +150,9 @@ fun FundBandApp(
           holdings = state.holdings[detailEntry.fund.code].orEmpty(),
           trades = state.trades[detailEntry.fund.code].orEmpty(),
           dcaPlans = state.dcaPlans[detailEntry.fund.code].orEmpty(),
-          profitHistory = state.profitHistory[detailEntry.fund.code],
+          latest = remember(detailEntry.fund, state.holdings, state.profitHistory, state.tradingCalendar) {
+            state.dailyProfit(detailEntry.fund).firstOrNull()
+          },
           profitLoading = detailEntry.fund.code in state.profitLoading,
           profitFailed = detailEntry.fund.code in state.profitErrors,
           onSaveTrade = { trade -> onSaveTrade(detailEntry.fund.code, trade) },
@@ -162,8 +179,7 @@ fun FundBandApp(
                 onOpenDetail = { detailCode = it },
                 onExport = { codes ->
                   exportCodes = codes.toList()
-                  val stamp = java.time.LocalDate.now().toString()
-                  exportLauncher.launch("fund-band-backup-$stamp.json")
+                  exportLauncher.launch(backupFileName(state.entries, codes, LocalDate.now()))
                 },
                 onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
               )

@@ -37,6 +37,7 @@ data class FundAppState(
   val bandChecking: Boolean = false,
   val bandConnectionDetail: String? = null,
   val calendarTodayKnown: Boolean = false,
+  val tradingCalendar: TradingCalendar = TradingCalendar(),
   val dataSourceResults: List<DataSourceResult> = emptyList(),
   val dataSourceChecking: Boolean = false,
   val notice: String? = null,
@@ -72,7 +73,7 @@ class FundRepository internal constructor(
   fun start() {
     scope.launch {
       if (BuildConfig.DEMO && !demoSeeded && _state.value.entries.isEmpty()) seedDemoEntries()
-      runDueChecks(onlyCodes = emptySet())
+      refresh(manual = false, initial = true)
     }
   }
 
@@ -110,28 +111,36 @@ class FundRepository internal constructor(
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return "请输入基金简称"
     if (trimmed.length > MAX_FUND_NAME_LENGTH) return "简称最多 $MAX_FUND_NAME_LENGTH 个字"
-    return saveFundName(code, trimmed, automatic = false)
+    return updateFund(code) { it.copy(name = trimmed, namePending = false) }
   }
 
   @Synchronized
-  private fun saveFundName(code: String, name: String, automatic: Boolean): String? {
+  private fun updateFund(code: String, update: (SelectedFund) -> SelectedFund): String? {
     val entries = _state.value.entries.toMutableList()
     val index = entries.indexOfFirst { it.fund.code == code }
     if (index < 0) return "该基金已移出自选"
     val entry = entries[index]
-    if (automatic && !entry.fund.namePending) return null
-    entries[index] = entry.copy(fund = entry.fund.copy(name = name, namePending = false))
+    val fund = update(entry.fund)
+    if (fund == entry.fund) return null
+    entries[index] = entry.copy(fund = fund)
     persist(entries)
     return null
   }
 
-  private suspend fun resolveFundName(code: String) {
-    val name = try {
-      client.fundName(code)?.trim().orEmpty()
+  private suspend fun resolveFundInfo(code: String) {
+    val info = try {
+      client.fundInfo(code) ?: return
     } catch (_: IOException) {
       return
     }
-    if (name.isNotEmpty()) saveFundName(code, name.take(MAX_FUND_NAME_LENGTH), automatic = true)
+    updateFund(code) { fund ->
+      val name = info.name?.takeIf { fund.namePending }
+      fund.copy(
+        name = name?.take(MAX_FUND_NAME_LENGTH) ?: fund.name,
+        namePending = fund.namePending && name == null,
+        isQdii = info.isQdii ?: fund.isQdii,
+      )
+    }
   }
 
   fun removeFund(code: String) {
@@ -369,7 +378,7 @@ class FundRepository internal constructor(
     refreshProfits(code?.let { setOf(it) }.orEmpty(), force)
   }
 
-  private fun refreshProfits(onlyCodes: Set<String>, force: Boolean) {
+  fun refreshProfits(onlyCodes: Set<String>, force: Boolean) {
     scope.launch {
       profitMutex.withLock {
         val state = _state.value
@@ -463,8 +472,8 @@ class FundRepository internal constructor(
 
   // ---------------------------------------------------------------- 刷新
 
-  private suspend fun refresh(manual: Boolean, onlyCodes: Set<String> = emptySet()) {
-    if (onlyCodes.isEmpty() && refreshMutex.isLocked) {
+  private suspend fun refresh(manual: Boolean, onlyCodes: Set<String> = emptySet(), initial: Boolean = false) {
+    if (!initial && onlyCodes.isEmpty() && refreshMutex.isLocked) {
       if (manual) notify("正在检查，请稍候")
       return
     }
@@ -478,6 +487,7 @@ class FundRepository internal constructor(
       _state.update { it.copy(refreshing = true) }
       try {
         val calendar = ensureCalendar(zoned)
+        updateCalendarKnown(calendar, zoned)
         val snapshot = _state.value
         val entriesByCode = snapshot.entries.associateBy { it.fund.code }
         val targets =
@@ -490,19 +500,19 @@ class FundRepository internal constructor(
             manual = manual,
             onlyCodes = onlyCodes,
           )
-        if (targets.isEmpty()) {
+        val pendingInfo = snapshot.entries.map { it.fund }.filter { fund ->
+          (fund.namePending || fund.isQdii == null) && (initial || targets.any { it.code == fund.code })
+        }
+        if (targets.isEmpty() && pendingInfo.isEmpty()) {
           if (manual) notify("当前没有到期的检查")
-          updateCalendarKnown(calendar, zoned)
           return
         }
         var succeeded = 0
         var failed = 0
-        val pendingNames = mutableSetOf<String>()
         for (target in targets) {
           val entry = _state.value.entries.firstOrNull { it.fund.code == target.code } ?: continue
           val existing = if (target.kind == QuoteKind.Nav) entry.nav else entry.quote
           if (!manual && isWithinMergeWindow(now, existing)) continue
-          if (entry.fund.namePending) pendingNames += target.code
           val outcome =
             try {
               fetchTarget(target, now)
@@ -521,12 +531,11 @@ class FundRepository internal constructor(
           }
           if (outcome.record != null) succeeded++ else failed++
         }
-        for (code in pendingNames) resolveFundName(code)
+        for (fund in pendingInfo) resolveFundInfo(fund.code)
         val lastSuccess = clock().takeIf { succeeded > 0 }
         _state.update { finalState ->
           finalState.copy(
             lastRefreshAtMs = lastSuccess ?: finalState.lastRefreshAtMs,
-            calendarTodayKnown = calendar.days[zoned.toLocalDate().toString()] != null,
             notice =
               when {
                 manual && failed > 0 && succeeded > 0 -> "部分基金检查失败"
@@ -590,10 +599,12 @@ class FundRepository internal constructor(
 
   private suspend fun ensureCalendar(zoned: ZonedDateTime): TradingCalendar {
     val today = zoned.toLocalDate()
+    val firstHolding = _state.value.holdings.values.minOfOrNull { it.firstOrNull()?.date ?: today.toString() }
+    val start = minOf(today.minusDays(5), FundFormat.parseDate(firstHolding) ?: today)
     val cached = store.loadCalendar()
-    if (cached != null && coversCalendar(cached, today)) return cached
+    if (cached != null && start.toString() in cached.days && coversCalendar(cached, today)) return cached
     return try {
-      val days = client.tradeCalendar(today.minusDays(5), today.plusDays(30))
+      val days = client.tradeCalendar(start, today.plusDays(30))
       if (today !in days) return cached ?: TradingCalendar()
       val calendar = TradingCalendar(days.mapKeys { it.key.toString() }, clock())
       store.saveCalendar(calendar)
@@ -610,7 +621,7 @@ class FundRepository internal constructor(
       calendar.days.containsKey(today.plusDays(7).toString())
 
   private fun updateCalendarKnown(calendar: TradingCalendar, zoned: ZonedDateTime) {
-    _state.update { it.copy(calendarTodayKnown = calendar.days[zoned.toLocalDate().toString()] != null) }
+    _state.update { it.copy(tradingCalendar = calendar, calendarTodayKnown = zoned.toLocalDate().toString() in calendar.days) }
   }
 
   // ---------------------------------------------------------------- 持久化与状态
@@ -646,6 +657,7 @@ class FundRepository internal constructor(
         store.loadProfitHistory(code)?.let { code to it }
       }.toMap(),
       lastRefreshAtMs = store.lastRefreshAtMs(),
+      tradingCalendar = calendar ?: TradingCalendar(),
       calendarTodayKnown =
         calendar?.days?.containsKey(
           Instant.ofEpochMilli(clock()).atZone(SHANGHAI_ZONE).toLocalDate().toString(),

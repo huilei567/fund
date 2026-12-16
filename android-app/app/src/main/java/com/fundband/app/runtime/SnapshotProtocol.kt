@@ -8,7 +8,9 @@ import com.fundband.app.data.combineDaily
 import com.fundband.app.data.dailyProfit
 import com.fundband.app.data.groupProfit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -20,9 +22,15 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
-data class BandProfitQuery(val period: ProfitPeriod, val code: String?, val page: Int = 0, val calendar: Boolean = false)
+data class BandProfitQuery(
+  val period: ProfitPeriod,
+  val code: String?,
+  val page: Int = 0,
+  val calendar: Boolean = false,
+  val codes: Set<String> = setOfNotNull(code),
+)
 
-data class BandRequest(val nonce: String, val refresh: Boolean, val profit: BandProfitQuery? = null)
+data class BandRequest(val nonce: String, val refresh: Boolean, val profit: BandProfitQuery? = null, val parts: Boolean = false)
 
 /**
  * 旧手环收到版本 1 行情快照。带收益查询的请求收到版本 2 快照及聚合结果。
@@ -40,9 +48,9 @@ object FundSnapshotProtocol {
 
   private val json = Json { ignoreUnknownKeys = true }
 
-  fun parseRequest(raw: String): BandRequest? {
-    val root =
-      runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+  fun parseRequest(raw: String): BandRequest? = runCatching { parseRequest(json.parseToJsonElement(raw).jsonObject) }.getOrNull()
+
+  fun parseRequest(root: JsonObject): BandRequest? {
     if (content(root["type"]) != REQUEST_TYPE) return null
     if (content(root["version"]) != VERSION.toString()) return null
     val nonce = content(root["nonce"]) ?: return null
@@ -56,19 +64,26 @@ object FundSnapshotProtocol {
       if (code != null && !FUND_CODE_PATTERN.matches(code)) return null
       val page = if ("profitPage" in root) content(root["profitPage"])?.toIntOrNull()?.takeIf { it >= 0 } ?: return null else 0
       val calendar = content(root["profitCalendar"]) == "true"
-      BandProfitQuery(period, code, page, calendar)
+      val codes = if ("profitCodes" in root) {
+        val list = root["profitCodes"] as? JsonArray ?: return null
+        if (code != null || list.size !in 2..MAX_ITEMS) return null
+        val selected = list.map { content(it) ?: return null }.toSet()
+        if (selected.size != list.size || selected.any { !FUND_CODE_PATTERN.matches(it) }) return null
+        selected
+      } else setOfNotNull(code)
+      BandProfitQuery(period, code, page, calendar, codes)
     } else null
-    return BandRequest(nonce = nonce, refresh = refresh, profit = profit)
+    return BandRequest(nonce, refresh, profit, content(root["parts"]) == "true")
   }
 
-  fun build(state: FundAppState, nonce: String, refreshing: Boolean, profit: BandProfitQuery? = null): String =
+  fun build(state: FundAppState, nonce: String, refreshing: Boolean, profit: BandProfitQuery? = null, compact: Boolean = false): String =
     buildJsonObject {
       put("type", JsonPrimitive(SNAPSHOT_TYPE))
       put("version", JsonPrimitive(if (profit == null) VERSION else PROFIT_VERSION))
       put("nonce", JsonPrimitive(nonce))
       put("refreshing", JsonPrimitive(refreshing))
       put("mode", JsonPrimitive(state.mode.wire))
-      if (profit != null) put("profit", profitJson(state, profit))
+      if (profit != null) put("profit", profitJson(state, profit, compact))
       put(
         "items",
         buildJsonArray {
@@ -87,18 +102,46 @@ object FundSnapshotProtocol {
       )
     }.toString()
 
-  private fun profitJson(state: FundAppState, query: BandProfitQuery) = buildJsonObject {
-    val available = state.entries.take(MAX_ITEMS).map { it.fund.code }.filter { !state.holdings[it].isNullOrEmpty() }
-    val codes = available.filter { query.code == null || query.code == it }
-    val perFund = codes.associateWith { code ->
-      groupProfit(
-        dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty()),
-        query.period,
-      )
+  // 新手环声明支持分片后才启用紧凑日历。按 UTF-8 编码后的实际大小限制每条消息，含 JSON 转义和包头。
+  fun packets(state: FundAppState, request: BandRequest): List<ByteArray> {
+    val refreshing = request.refresh || (request.profit == null && state.refreshing)
+    val raw = build(state, request.nonce, refreshing, request.profit, compact = request.parts)
+    val bytes = raw.toByteArray()
+    if (!request.parts || bytes.size <= 3072) return listOf(bytes)
+    val chunks = mutableListOf<String>()
+    var start = 0
+    while (start < raw.length) {
+      var end = minOf(raw.length, start + 1750)
+      while (true) {
+        if (raw[end - 1].isHighSurrogate()) end--
+        val chunk = raw.substring(start, end)
+        if (JsonPrimitive(chunk).toString().toByteArray().size <= 2550) {
+          chunks.add(chunk)
+          start = end
+          break
+        }
+        end = (start + end) / 2
+      }
     }
-    val rows = groupProfit(codes.flatMap { code ->
-      dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty())
-    }, query.period)
+    require(chunks.size <= 96)
+    return chunks.mapIndexed { index, chunk ->
+      buildJsonObject {
+        put("type", JsonPrimitive("fund_part"))
+        put("nonce", JsonPrimitive(request.nonce))
+        put("index", JsonPrimitive(index))
+        put("count", JsonPrimitive(chunks.size))
+        put("data", JsonPrimitive(chunk))
+      }.toString().toByteArray().also { require(it.size <= 3072) }
+    }
+  }
+
+  private fun profitJson(state: FundAppState, query: BandProfitQuery, compact: Boolean) = buildJsonObject {
+    val available = state.entries.take(MAX_ITEMS).map { it.fund }.filter { !state.holdings[it.code].isNullOrEmpty() }
+    val dailyPerCode = available.filter { query.codes.isEmpty() || it.code in query.codes }
+      .associate { it.code to state.dailyProfit(it) }
+    val codes = dailyPerCode.keys
+    val perFund = dailyPerCode.mapValues { (_, daily) -> groupProfit(daily, query.period) }
+    val rows = groupProfit(dailyPerCode.values.flatten(), query.period)
     val lastPage = rows.lastIndex.coerceAtLeast(0) / MAX_PROFIT_ROWS
     val page = query.page.coerceIn(0, lastPage)
     val pageRows = rows.drop(page * MAX_PROFIT_ROWS).take(MAX_PROFIT_ROWS)
@@ -113,7 +156,7 @@ object FundSnapshotProtocol {
     put("page", JsonPrimitive(page))
     put("lastPage", JsonPrimitive(lastPage))
     put("status", JsonPrimitive(status))
-    put("codes", buildJsonArray { available.forEach { add(JsonPrimitive(it)) } })
+    put("codes", buildJsonArray { available.forEach { add(JsonPrimitive(it.code)) } })
     put("rows", buildJsonArray {
       pageRows.forEach { row ->
         add(buildJsonObject {
@@ -141,12 +184,22 @@ object FundSnapshotProtocol {
     })
     // 日历按日给全，手环自己聚合成 日/周/月/年；只在手环明确要的时候才回传，避免每分钟重发大包。
     if (query.calendar) {
-      val dailyPerCode = codes.associateWith { code ->
-        dailyProfit(state.holdings[code].orEmpty(), state.profitHistory[code]?.prices.orEmpty())
-      }
       val byDate = dailyPerCode.mapValues { (_, items) -> items.associateBy { it.date } }
       put("calendar", buildJsonArray {
         combineDaily(dailyPerCode).take(MAX_CALENDAR_DAYS).forEach { row ->
+          if (compact) {
+            // 份额收益与上面的 codes 一一对应，未持有的基金留空。
+            add(buildJsonArray {
+              add(JsonPrimitive(row.date.toString()))
+              add(JsonPrimitive(row.amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))
+              add(row.percent?.let { JsonPrimitive(it.setScale(2, RoundingMode.HALF_UP).toPlainString()) } ?: JsonNull)
+              for (fund in available) {
+                val amount = byDate[fund.code]?.get(row.date)?.amount
+                add(amount?.let { JsonPrimitive(it.setScale(2, RoundingMode.HALF_UP).toPlainString()) } ?: JsonNull)
+              }
+            })
+            return@forEach
+          }
           add(buildJsonObject {
             put("date", JsonPrimitive(row.date.toString()))
             put("amount", JsonPrimitive(row.amount.setScale(2, RoundingMode.HALF_UP).toPlainString()))

@@ -1,5 +1,7 @@
 package com.fundband.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,10 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,14 +27,27 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fundband.app.data.FundAppState
 import com.fundband.app.data.FundFormat
 import com.fundband.app.data.UpdateMode
+import com.fundband.app.runtime.LogSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsScreen(
@@ -39,6 +56,7 @@ fun SettingsScreen(
   onModeChange: (UpdateMode) -> Unit,
   onCheckDataSources: () -> Unit,
   onCheckBand: () -> Unit,
+  onGetSyncLogs: suspend (LogSource) -> String,
   onLoadDemo: () -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
@@ -137,6 +155,7 @@ fun SettingsScreen(
             when {
               state.bandChecking -> "检查中…"
               state.bandConnected -> "已连接"
+              state.bandConnectionDetail?.startsWith("回传") == true -> "同步失败"
               else -> "未连接"
             },
             fontSize = FundTokens.Type.Body,
@@ -162,6 +181,8 @@ fun SettingsScreen(
       }
     }
 
+    Spacer(Modifier.height(18.dp))
+    SyncLogCard(onGetSyncLogs)
     Spacer(Modifier.height(18.dp))
     SectionHeader("检查")
     GlassCard(Modifier.fillMaxWidth()) {
@@ -213,6 +234,73 @@ fun SettingsScreen(
       color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
     )
     Spacer(Modifier.height(96.dp))
+  }
+}
+
+@Composable
+private fun SyncLogCard(onGetSyncLogs: suspend (LogSource) -> String) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var source by rememberSaveable { mutableStateOf(LogSource.Both) }
+  var report by rememberSaveable { mutableStateOf("") }
+  var busy by remember { mutableStateOf(false) }
+  var result by remember { mutableStateOf("") }
+  val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+    if (uri != null) scope.launch {
+      val text = report
+      result = withContext(Dispatchers.IO) {
+        runCatching {
+          checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(text.toByteArray()) }
+          "日志已保存"
+        }.getOrElse { "保存失败，请检查目标位置" }
+      }
+    }
+  }
+  SectionHeader("同步日志")
+  GlassCard(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      SegmentedControl(
+        options = LogSource.entries.map { it.label },
+        selectedIndex = source.ordinal,
+        onSelect = {
+          source = LogSource.entries[it]
+          report = ""
+          result = ""
+        },
+        enabled = !busy,
+      )
+      Text(
+        if (source == LogSource.Phone) "查看手机最近的同步记录，无需连接手环。"
+        else "请保持手环端基金看板打开。获取失败时可在手环设置中主动发送日志。",
+        fontSize = FundTokens.Type.Caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(enabled = !busy, onClick = {
+          busy = true
+          result = ""
+          report = ""
+          scope.launch {
+            try {
+              report = onGetSyncLogs(source)
+            } finally {
+              busy = false
+            }
+          }
+        }) { Text(if (busy) "获取中…" else "获取日志") }
+        if (report.isNotEmpty()) {
+          TextButton(onClick = {
+            val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))
+            export.launch("基金看板-${source.label}日志-$time.txt")
+          }) { Text("导出 TXT") }
+        }
+      }
+      if (result.isNotEmpty()) Text(result, fontSize = FundTokens.Type.Caption)
+      if (report.isNotEmpty()) {
+        SelectionContainer {
+          Text(report, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()), fontSize = 12.sp, lineHeight = 18.sp)
+        }
+      }
+    }
   }
 }
 

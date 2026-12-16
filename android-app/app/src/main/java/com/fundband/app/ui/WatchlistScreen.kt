@@ -315,10 +315,14 @@ private fun WatchlistRow(
       .then(
         if (selected) Modifier.border(1.5.dp, borderColor, androidx.compose.foundation.shape.RoundedCornerShape(FundTokens.Radius.Card))
         else Modifier,
-      )
-      .combinedClickable(onClick = onOpen, onLongClick = onLongPress),
+      ),
   ) {
-    Column(Modifier.padding(start = if (selecting) 8.dp else 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp)) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+        .padding(start = if (selecting) 8.dp else 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+    ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (selecting) {
           SelectionMark(selected)

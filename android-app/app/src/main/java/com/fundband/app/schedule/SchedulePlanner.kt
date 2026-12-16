@@ -5,7 +5,6 @@ import com.fundband.app.data.FundKind
 import com.fundband.app.data.SelectedFund
 import com.fundband.app.data.TradingCalendar
 import com.fundband.app.data.UpdateMode
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -80,7 +79,7 @@ object SchedulePlanner {
     val candidates = mutableListOf<NavCandidate>()
     for (offset in LOOKBACK_DAYS downTo 0L) {
       val date = today.minusDays(offset)
-      if (!isTradingDay(calendar, date)) continue
+      if (!calendar.isTradingDay(date)) continue
       candidates +=
         NavCandidate(slotKey("nav", date, NAV_FIRST_SLOT), date.atTime(NAV_FIRST_SLOT).atZone(now.zone), date)
       if (navMissingFor(entry, date)) {
@@ -150,14 +149,11 @@ object SchedulePlanner {
     var date = now.toLocalDate()
     if (now.toLocalTime() < NAV_FIRST_SLOT) date = date.minusDays(1)
     repeat(15) {
-      if (isTradingDay(calendar, date)) return date
+      if (calendar.isTradingDay(date)) return date
       date = date.minusDays(1)
     }
     return null
   }
-
-  private fun isTradingDay(calendar: TradingCalendar, date: LocalDate): Boolean =
-    calendar.days[date.toString()] ?: (date.dayOfWeek != DayOfWeek.SATURDAY && date.dayOfWeek != DayOfWeek.SUNDAY)
 
   private fun navMissingFor(entry: FundEntry?, date: LocalDate): Boolean =
     entry?.nav?.asOf != date.toString()

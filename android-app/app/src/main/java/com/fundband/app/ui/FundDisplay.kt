@@ -43,6 +43,7 @@ fun FundEntry.secondaryLine(mode: UpdateMode): String {
   return if (status == null) source else "$source · $status"
 }
 
-fun FundEntry.detailMeta(): String = "${fund.code} · ${fund.kind.label}"
+fun FundEntry.detailMeta(): String =
+  "${fund.code} · ${fund.kind.label}" + if (fund.isQdii == true) " · QDII" else ""
 
 fun FundEntry.kindSuffixHint(): String = if (fund.kind == FundKind.Etf) "场内价格与净值" else "正式净值"

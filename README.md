@@ -22,6 +22,12 @@ NODE_OPTIONS= npm run build
 
 也可以从根目录运行 `npm run build:android` 或 `NODE_OPTIONS= npm run build:band`，单独构建一个端。
 
+## GitHub Actions
+
+推送到 main、提交 PR 或手动运行 Build Fund Band 会构建手环调试包。在运行详情的 Artifacts 下载并解压。
+
+如需同时构建 Android 调试包，在 Settings → Secrets and variables → Actions → Variables 添加仓库变量 `XMS_AAR_URL`，填写小米 Wearable SDK 1.4 AAR 的 HTTPS 直链（不含凭据）。配置后推送 main 或手动运行即可。双端配套签名请使用下方本地发布脚本。
+
 ## Windows 一键发布
 
 双击项目根目录的 `build-release.cmd`，也可在 PowerShell 中运行：
@@ -85,3 +91,11 @@ NODE_OPTIONS= npm run build
 Wearable SDK 要求 APK 与 RPK 使用同一个应用包名和配套签名。默认调试构建的 APK 和 RPK 使用各自的默认证书，联调时需要用配套证书重新打包。Android 发布签名在 `android-app/local.properties` 配置 `fundBandStoreFile`、`fundBandStorePassword`、`fundBandKeyAlias` 和 `fundBandKeyPassword`，再运行 `./gradlew :app:assembleRelease`。手环端把对应证书和私钥放在 `band-app/sign/release/`，文件名为 `certificate.pem` 和 `private.pem`，然后运行 `npm run release`。
 
 Wearable SDK 桥接代码参考 CodexQuota。其 MIT 许可见 [LICENSE.codex-quota-band](LICENSE.codex-quota-band)。
+
+### 排查手环同步失败
+
+1. 手机和手环都升级到 1.0.11 或更高版本，在手环打开出现问题的页面，点刷新并等待结果。
+2. 保持手环端基金看板打开。在手机「设置 → 同步日志」选择「手机」「手环」或「双端」，点「获取日志」，再点「导出 TXT」。
+3. 如果手机请求不到手环日志，在手环「设置」点「发送日志到手机」，然后在手机重新获取。手机会标明缓存的接收时间。如果双向通信都失败，可直接查看手环设置下方的记录。
+
+手机保留最近 120 条记录，手环保留最近 24 条。通过时间和相同的请求序号（如 `#3`）对照收发过程。手机记录数据包大小、耗时及失败阶段，手环记录接收进度和超时。日志不包含基金名称、代码、持仓或收益金额。

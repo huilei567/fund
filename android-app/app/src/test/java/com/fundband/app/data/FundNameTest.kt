@@ -1,5 +1,7 @@
 package com.fundband.app.data
 
+import com.fundband.app.ui.backupFileName
+import com.fundband.app.ui.detailMeta
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -14,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
 
 class FundNameTest {
   private val code = "240022.OF"
@@ -29,7 +32,11 @@ class FundNameTest {
       "/FundSearch/api/FundSearchAPI.ashx" -> {
         requests++
         onLookup()
-        """{"ErrCode":0,"Datas":[{"CODE":"240022","NAME":"测试基金"}]}"""
+        """{"ErrCode":0,"Datas":[
+          {"CODE":"240022","NAME":"测试基金","CATEGORY":700,"FundBaseInfo":{"FUNDTYPE":"002"}},
+          {"CODE":"018044","NAME":"天弘纳斯达克100指数发起(QDII)C","CATEGORY":700,
+            "FundBaseInfo":{"FCODE":"018044","FUNDTYPE":"007"}}
+        ]}"""
       }
       "/f10/lsjz" -> """{"ErrCode":0,"Data":{"LSJZList":[{"FSRQ":"2026-12-14","DWJZ":"4.175"}]}}"""
       else -> throw IOException("no calendar")
@@ -38,6 +45,18 @@ class FundNameTest {
       .code(200).message("OK").body(body.toResponseBody()).build()
   }.build())
   private val repo = FundRepository(store, { now }, client)
+
+  @Test
+  fun `export uses selected display names in watchlist order and a safe date suffix`() {
+    val first = fund.copy(name = "华宝资源优选混合A")
+    val second = SelectedFund("018044.OF", "我的纳指", FundKind.OpenEnd)
+    val third = SelectedFund("007859.OF", "平安5-10年/债:A", FundKind.OpenEnd)
+    val entries = listOf(FundEntry(first), FundEntry(second), FundEntry(third))
+    val date = LocalDate.of(2026, 1, 5)
+    assertEquals("我的纳指-2026-01-05.json", backupFileName(entries, setOf(second.code), date))
+    assertEquals("华宝资源优选混合A-我的纳指-2026-01-05.json", backupFileName(entries, setOf(second.code, first.code), date))
+    assertEquals("平安5-10年_债_A-2026-01-05.json", backupFileName(entries, setOf(third.code), date))
+  }
 
   @Test
   fun `automatic refresh fills a legacy placeholder and saves it in both lists`() = runBlocking {
@@ -53,10 +72,12 @@ class FundNameTest {
     onLookup = { throw IOException("offline") }
     repo.runDueChecksNow()
     assertEquals(fund.name, store.loadFunds().single().name)
+    assertNull(store.loadFunds().single().isQdii)
     assertEquals(4.175, store.loadEntries().single().nav?.value)
     onLookup = {}
     repo.requestManualRefresh()
     withTimeout(5000) { repo.state.first { it.entries.single().fund.name == "测试基金" } }
+    assertEquals(false, store.loadFunds().single().isQdii)
     assertEquals(2, requests)
   }
 
@@ -96,8 +117,41 @@ class FundNameTest {
   fun `a manually confirmed placeholder is also protected`() = runBlocking {
     assertNull(repo.renameFund(code, fund.name))
     FundRepository(store, { now }, client).runDueChecksNow()
-    assertEquals(0, requests)
+    assertEquals(1, requests)
     assertEquals(fund.name, store.loadEntries().single().fund.name)
+    assertEquals(false, store.loadEntries().single().fund.isQdii)
+  }
+
+  @Test
+  fun `startup classifies existing funds even if the current quote slot is complete`() = runBlocking {
+    val existing = SelectedFund("018044.OF", "自定义简称", FundKind.OpenEnd)
+    val entry = FundEntry(existing, navAttemptSlot = "nav:2026-12-14@21:00")
+    store.saveWatchlistAndEntries(listOf(existing), listOf(entry))
+    val restarted = FundRepository(store, { now }, client)
+    restarted.start()
+    val state = withTimeout(5000) { restarted.state.first { it.entries.single().fund.isQdii == true } }
+    assertEquals(entry.copy(fund = existing.copy(isQdii = true)), state.entries.single())
+    assertEquals(1, requests)
+  }
+
+  @Test
+  fun `legacy backup with a custom name is classified once and survives rename and restart`() = runBlocking {
+    val watchlist = """[{"code":"018044.OF","name":"我的纳指","kind":"open_end"}]"""
+    val backup = BackupFile(app = "fund-band", scope = "funds", prefs = mapOf("watchlist" to watchlist))
+    assertNull(repo.importBackup(Json.encodeToString(backup)))
+    val state = withTimeout(5000) {
+      repo.state.first { it.entries.last().fund.isQdii == true }
+    }
+    assertEquals("我的纳指", state.entries.last().fund.name)
+    assertEquals("018044.OF · 场外基金 · QDII", state.entries.last().detailMeta())
+    assertEquals(1, requests)
+    assertNull(repo.renameFund("018044.OF", "海外定投"))
+    val restarted = FundRepository(store, { now + 86400000 }, client)
+    restarted.runDueChecksNow(setOf("018044.OF"))
+    assertEquals(1, requests)
+    assertEquals("海外定投", restarted.state.value.entries.last().fund.name)
+    assertEquals(true, store.loadFunds().last().isQdii)
+    assertEquals(true, restarted.state.value.entries.last().fund.isQdii)
   }
 
   @Test

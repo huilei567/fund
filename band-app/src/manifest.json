@@ -1,8 +1,8 @@
 {
   "package": "com.fundband.app",
   "name": "基金看板",
-  "versionName": "1.0.7",
-  "versionCode": 8,
+  "versionName": "1.0.14",
+  "versionCode": 15,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": [

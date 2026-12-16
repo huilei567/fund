@@ -39,10 +39,32 @@ class PublicFundWireTest {
   }
 
   @Test
-  fun `fund name matches the exact code`() {
-    val body = """{"ErrCode":0,"Datas":[{"CODE":"000002","NAME":"其他基金"},{"CODE":"000001","NAME":"华夏成长"}]}"""
-    assertEquals("华夏成长", PublicFundWire.fundName(body, "000001"))
-    assertNull(PublicFundWire.fundName(body, "000003"))
+  fun `fund info matches the exact fund and ignores securities sharing its code`() {
+    val body = """{"ErrCode":0,"Datas":[
+      {"CODE":"000002","NAME":"其他基金","CATEGORY":700},
+      {"CODE":"000001","NAME":"上证指数","CATEGORY":600},
+      {"CODE":"000001","NAME":"无法确认的证券"},
+      {"CODE":"000001","NAME":"华夏成长","CATEGORY":700,"FundBaseInfo":{"FCODE":"000001","FUNDTYPE":"002"}}
+    ]}"""
+    assertEquals(FundInfo("华夏成长", false), PublicFundWire.fundInfo(body, "000001"))
+    assertNull(PublicFundWire.fundInfo(body, "000003"))
+  }
+
+  @Test
+  fun `QDII uses provider classification even when ETF names omit QDII`() {
+    val body = """{"ErrCode":0,"Datas":[
+      {"CODE":"513100","NAME":"纳指ETF国泰","FundBaseInfo":{"FCODE":"513100","FUNDTYPE":"007","FTYPE":"指数型-海外股票"}},
+      {"CODE":"510300","NAME":"沪深300ETF","CATEGORY":700,"FundBaseInfo":{"FUNDTYPE":"001","FTYPE":"指数型-股票"}},
+      {"CODE":"001061","NAME":"收益债券","CATEGORY":700,"FundBaseInfo":{"FTYPE":"QDII-纯债"}},
+      {"CODE":"018044","NAME":"天弘纳斯达克100指数发起(QDII)C","CATEGORY":700,
+        "FundBaseInfo":{"FCODE":"018044"}},
+      {"CODE":"123456","NAME":"未知分类","CATEGORY":700}
+    ]}"""
+    assertEquals(true, PublicFundWire.fundInfo(body, "513100")?.isQdii)
+    assertEquals(false, PublicFundWire.fundInfo(body, "510300")?.isQdii)
+    assertEquals(true, PublicFundWire.fundInfo(body, "001061")?.isQdii)
+    assertEquals(true, PublicFundWire.fundInfo(body, "018044")?.isQdii)
+    assertEquals(FundInfo("未知分类", null), PublicFundWire.fundInfo(body, "123456"))
   }
 
   @Test

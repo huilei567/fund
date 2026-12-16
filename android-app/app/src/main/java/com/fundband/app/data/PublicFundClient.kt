@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 internal data class EtfQuote(val close: Double, val preClose: Double?, val tradeTime: String)
+internal data class FundInfo(val name: String?, val isQdii: Boolean?)
 
 class PublicFundClient(
   private val http: OkHttpClient = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build(),
@@ -35,13 +36,13 @@ class PublicFundClient(
     return PublicFundWire.navRows(get(url, referer = "https://fund.eastmoney.com/"), start, end)
   }
 
-  internal suspend fun fundName(code: String): String? {
+  internal suspend fun fundInfo(code: String): FundInfo? {
     val number = code.substringBefore('.')
     val url = "https://fundsuggest.eastmoney.com/FundSearch/api/FundSearchAPI.ashx".toHttpUrl().newBuilder()
       .addQueryParameter("m", "1")
       .addQueryParameter("key", number)
       .build()
-    return PublicFundWire.fundName(get(url), number)
+    return PublicFundWire.fundInfo(get(url), number)
   }
 
   internal suspend fun etfQuote(code: String): EtfQuote? {
@@ -101,11 +102,30 @@ internal object PublicFundWire {
     }
   }
 
-  fun fundName(body: String, number: String): String? =
-    (parse(body, "ErrCode", "基金名称")["Datas"] as? JsonArray).orEmpty()
-      .mapNotNull { it as? JsonObject }
-      .firstOrNull { it.text("CODE") == number && !it.text("NAME").isNullOrBlank() }
-      ?.text("NAME")
+  fun fundInfo(body: String, number: String): FundInfo? {
+    val rows = parse(body, "ErrCode", "基金信息")["Datas"] as? JsonArray ?: return null
+    val row = rows.filterIsInstance<JsonObject>().firstOrNull {
+      val base = it["FundBaseInfo"] as? JsonObject
+      it.text("CODE") == number && when (it.text("CATEGORY")) {
+        "700" -> true
+        null -> base?.text("FCODE") == number
+        else -> false
+      }
+    } ?: return null
+    val base = row["FundBaseInfo"] as? JsonObject
+    if (base?.text("FCODE")?.let { it != number } == true) return null
+    val name = row.text("NAME")?.trim()?.takeIf { it.isNotEmpty() }
+    val type = base?.text("FUNDTYPE")?.trim()
+    // 天天基金的 007 包括简称中没有 QDII 字样的境外 ETF。
+    val isQdii = when {
+      type == "007" -> true
+      base?.text("FTYPE")?.contains("QDII", ignoreCase = true) == true -> true
+      name?.contains("QDII", ignoreCase = true) == true -> true
+      !type.isNullOrBlank() -> false
+      else -> null
+    }
+    return FundInfo(name, isQdii)
+  }
 
   fun etfQuote(body: String, symbol: String): EtfQuote? {
     val result = parse(body, "code", "ETF 行情")

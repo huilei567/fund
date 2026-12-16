@@ -325,10 +325,46 @@ test("日视图铺满整月，未来日期置灰且不可点", () => {
   assert.equal(future.valueText, "");
 });
 
+test("日历区分今日未更新与已同步的零收益，选中时使用浅蓝底深色字", () => {
+  const date = "2026-12-15";
+  const pending = createCalendarView([], "day", "2026-12", date, date, []);
+  const today = pending.cells.find(cell => cell.today);
+  assert.equal(today.bg, "#d9e7f0");
+  assert.equal(today.labelColor, "#20262a");
+  assert.equal(today.valueColor, "#68747d");
+  assert.equal(today.valueText, "未更新");
+  assert.equal(today.percentText, "未更新");
+  assert.equal(pending.detailTotalText, "");
+
+  const zero = createCalendarView([{ date, amount: "0.00", percent: null, funds: [] }], "day", "2026-12", date, date, []);
+  const confirmed = zero.cells.find(cell => cell.today);
+  assert.equal(confirmed.bg, today.bg);
+  assert.equal(confirmed.valueText, "0.00");
+  assert.equal(confirmed.percentText, "0.00%");
+  assert.equal(zero.detailTotalText, "0.00");
+});
+
+test("日历盈亏用浅红绿底，选中后使用实色底白字", () => {
+  const { calendar } = sanitizeFundSnapshot(profitSnapshotV4()).profit;
+  const view = createCalendarView(calendar, "day", "2026-12", "2026-12-05", "2026-12-03", CALENDAR_ITEMS);
+  const cell = key => view.cells.find(item => item.key === key);
+  assert.equal(cell("2026-12-03").bg, "#198052");
+  assert.equal(cell("2026-12-03").valueColor, "#ffffff");
+  assert.equal(cell("2026-12-04").bg, "#f2e5e4");
+  assert.equal(cell("2026-12-05").bg, "#e9ecec");
+  const selected = createCalendarView(calendar, "day", "2026-12", "2026-12-05", "2026-12-04", CALENDAR_ITEMS);
+  assert.equal(selected.cells.find(item => item.key === "2026-12-04").bg, "#c5423e");
+  assert.equal(selected.cells.find(item => item.key === "2026-12-03").bg, "#ddece7");
+});
+
 test("周视图按自然周聚合，当期标签是本周", () => {
   const profit = sanitizeFundSnapshot(profitSnapshotV4()).profit;
   const view = createCalendarView(profit.calendar, "week", "2026-12", "2026-12-04", null, CALENDAR_ITEMS);
-  assert.equal(view.columns, 3);
+  assert.equal(view.columns, 2);
+  assert.ok(view.cells.every(cell => cell.width >= 128 && cell.height >= 46));
+  assert.equal(view.cells[4].label, "12.28-1.03");
+  assert.equal(view.gridHeight, 3 * (view.cells[0].height + 2));
+  assert.ok(view.gridHeight <= 192);
   const current = view.cells.find((cell) => cell.label === "本周");
   assert.equal(current.key, "2026-11-30");
   assert.equal(current.valueText, "9.30");

@@ -17,11 +17,23 @@ import com.xiaomi.xms.wearable.node.DataSubscribeResult
 import com.xiaomi.xms.wearable.node.OnDataChangedListener
 import com.xiaomi.xms.wearable.node.Node
 import com.xiaomi.xms.wearable.service.OnServiceConnectionListener
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import java.util.concurrent.TimeoutException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** Android 和手环之间的基金快照通信。日常设备连接由小米运动健康维持。 */
 class XiaomiWearableBridge(
@@ -29,6 +41,9 @@ class XiaomiWearableBridge(
   private val repository: FundRepository,
 ) {
   private val appContext = context.applicationContext
+  private val logs = SyncLog(appContext)
+  private var logRequest: Pair<String, CompletableDeferred<Unit>>? = null
+  private var transfer: Job? = null
   private val serviceApi = Wearable.getServiceApi(appContext)
   private val nodeApi = Wearable.getNodeApi(appContext)
   private val authApi = Wearable.getAuthApi(appContext)
@@ -42,6 +57,7 @@ class XiaomiWearableBridge(
   private val checkTimeout = Runnable { publishStatus(false, "连接检查超时") }
 
   fun start() {
+    logs.record("启动通信服务")
     serviceApi.registerServiceConnectionListener(serviceListener)
     refresh()
   }
@@ -52,10 +68,45 @@ class XiaomiWearableBridge(
   }
 
   fun checkConnection() {
+    logs.record("手动检查连接")
     repository.setBandChecking(true)
     mainHandler.removeCallbacks(checkTimeout)
     mainHandler.postDelayed(checkTimeout, CONNECTION_CHECK_TIMEOUT_MS)
     refresh(requestPermission = true)
+  }
+
+  suspend fun getSyncLogs(source: LogSource): String {
+    if (source == LogSource.Phone) return logs.report(source, null)
+    val node = activeNode ?: return logs.report(source, "未找到手环连接")
+    val nonce = "log-${System.currentTimeMillis()}"
+    val reply = CompletableDeferred<Unit>()
+    logRequest = nonce to reply
+    logs.record("请求手环日志")
+    val failure = try {
+      val received = withTimeoutOrNull(8000) {
+        send(node.id, """{"type":"fund_log_request","nonce":"$nonce"}""".toByteArray())
+        reply.await()
+      }
+      if (received == null) "手环未在 8 秒内回复" else null
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      "日志请求发送失败 (${e.javaClass.simpleName})"
+    } finally {
+      if (logRequest?.first == nonce) logRequest = null
+    }
+    if (failure != null) logs.record(failure)
+    return logs.report(source, failure)
+  }
+
+  private suspend fun send(nodeId: String, bytes: ByteArray) {
+    withTimeoutOrNull(5000) {
+      suspendCancellableCoroutine<Unit> { result ->
+        messageApi.sendMessage(nodeId, bytes)
+          .addOnSuccessListener { result.resume(Unit) }
+          .addOnFailureListener { result.resumeWithException(it) }
+      }
+    } ?: throw TimeoutException()
   }
 
   fun stop() {
@@ -153,6 +204,7 @@ class XiaomiWearableBridge(
         .addOnFailureListener { failure ->
           registrationState.markConnectionSubscriptionFailed(node.id, plan.registrationGeneration)
           Log.w(TAG, "设备连接订阅失败 (${failure.javaClass.simpleName})")
+          logs.record("设备连接订阅失败 (${failure.javaClass.simpleName})")
         }
     }
   }
@@ -180,6 +232,7 @@ class XiaomiWearableBridge(
   private fun updateActiveNode(node: Node?) {
     val previous = activeNode
     if (previous?.id == node?.id) return
+    transfer?.cancel()
     if (previous != null) {
       messageApi.removeListener(previous.id)
       nodeApi.unsubscribe(previous.id, DataItem.ITEM_CONNECTION)
@@ -189,12 +242,14 @@ class XiaomiWearableBridge(
   }
 
   private fun publishStatus(connected: Boolean, detail: String? = null) {
+    if (detail != null) logs.record(detail)
     mainHandler.removeCallbacks(checkTimeout)
     repository.setBandConnected(connected, detail)
   }
 
   private fun publishFailure(stage: String, fallback: String, failure: Exception) {
     Log.w(TAG, "$stage 失败 (${failure.javaClass.simpleName})")
+    logs.record("$stage 失败 (${failure.javaClass.simpleName})")
     val detail = when (failure) {
       is AppNotInstalledException -> "未识别到手环端基金看板"
       is DeviceDisconnectedException -> "穿戴设备通信已断开"
@@ -207,42 +262,53 @@ class XiaomiWearableBridge(
 
   private fun handleIncoming(nodeId: String, bytes: ByteArray) {
     if (activeNode?.id != nodeId) return
-    val request = FundSnapshotProtocol.parseRequest(bytes.toString(Charsets.UTF_8))
+    val root = runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject }.getOrNull()
+    if (root?.get("type") == JsonPrimitive("fund_logs")) {
+      val nonce = (root["nonce"] as? JsonPrimitive)?.content ?: return
+      if (nonce != "manual" && nonce != logRequest?.first) return
+      val text = bandLogText(root) ?: return logs.record("手环日志格式异常")
+      logs.saveBand(text)
+      logs.record("收到手环日志 ${bytes.size} B")
+      logRequest?.second?.complete(Unit)
+      return
+    }
+    val request = root?.let { FundSnapshotProtocol.parseRequest(it) }
     if (request == null) {
       Log.w(TAG, "收到无法识别的手环同步请求")
+      logs.record("无法识别的手环同步请求 ${bytes.size} B")
       return
     }
     wearAppCheck += 1
 
     val profit = request.profit
-    if (profit != null) repository.refreshProfit(profit.code, request.refresh)
+    val seq = request.nonce.substringAfterLast('-').toIntOrNull() ?: 0
+    val label = if (profit == null) "自选" else if (profit.calendar) "收益日历" else "收益"
+    val start = android.os.SystemClock.elapsedRealtime()
+    logs.record("#$seq 收到${label}请求 ${bytes.size} B 分片=${request.parts} 刷新=${request.refresh}")
+    if (profit != null) repository.refreshProfits(profit.codes, request.refresh)
     if (request.refresh && profit == null) repository.requestManualRefresh() else repository.runDueChecks()
 
-    snapshotScope.launch {
-      val state = repository.state.value
-      val payload = FundSnapshotProtocol.build(
-        state = state,
-        nonce = request.nonce,
-        refreshing = request.refresh || (profit == null && state.refreshing),
-        profit = profit,
-      )
-      mainHandler.post {
-        if (activeNode?.id != nodeId) return@post
-        messageApi.sendMessage(nodeId, payload.toByteArray(Charsets.UTF_8))
-          .addOnSuccessListener {
-            if (activeNode?.id == nodeId) {
-              wearAppCheck += 1
-              registrationState.setCommunicationConfirmed(nodeId, true)
-              publishStatus(true, "已向手环发送基金数据")
-            }
-          }
-          .addOnFailureListener { failure ->
-            if (activeNode?.id == nodeId) {
-              wearAppCheck += 1
-              registrationState.setCommunicationConfirmed(nodeId, false)
-              publishFailure("数据回传", "已收到手环请求，回传基金数据失败", failure)
-            }
-          }
+    transfer?.cancel()
+    transfer = snapshotScope.launch(Dispatchers.Main.immediate) {
+      var stage = "构建$label"
+      fun elapsed() = android.os.SystemClock.elapsedRealtime() - start
+      try {
+        val packets = withContext(Dispatchers.Default) { FundSnapshotProtocol.packets(repository.state.value, request) }
+        logs.record("#$seq $label 共 ${packets.size} 包 ${packets.sumOf { it.size }} B 构建 ${elapsed()} ms")
+        packets.forEachIndexed { index, packet ->
+          stage = "回传$label ${index + 1}/${packets.size} ${packet.size} B"
+          send(nodeId, packet)
+        }
+        wearAppCheck += 1
+        registrationState.setCommunicationConfirmed(nodeId, true)
+        publishStatus(true, "#$seq 已发送$label · ${packets.size} 包 · ${elapsed()} ms")
+      } catch (e: CancellationException) {
+        logs.record("#$seq $stage 已取消")
+        throw e
+      } catch (failure: Exception) {
+        wearAppCheck += 1
+        registrationState.setCommunicationConfirmed(nodeId, false)
+        publishFailure("#$seq $stage ${elapsed()} ms", "$stage 失败 (${failure.javaClass.simpleName})", failure)
       }
     }
   }
@@ -257,6 +323,7 @@ class XiaomiWearableBridge(
       if (result.connectedStatus == DataSubscribeResult.RESULT_CONNECTION_CONNECTED) {
         refreshIfDisconnected()
       } else {
+        transfer?.cancel()
         refreshState.invalidate()
         registrationState.markDisconnected(nodeId)
         publishStatus(false, "穿戴设备通信已断开")
@@ -271,6 +338,7 @@ class XiaomiWearableBridge(
 
     override fun onServiceDisconnected() {
       mainHandler.post {
+        transfer?.cancel()
         refreshState.invalidate()
         registrationState.clear()
         activeNode = null

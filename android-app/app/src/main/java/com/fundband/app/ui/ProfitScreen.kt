@@ -1,10 +1,12 @@
 package com.fundband.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,12 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,8 @@ import com.fundband.app.data.FundAppState
 import com.fundband.app.data.HoldingRecord
 import com.fundband.app.data.ProfitAmount
 import com.fundband.app.data.ProfitPeriod
+import com.fundband.app.data.SelectedFund
+import com.fundband.app.data.combineDaily
 import com.fundband.app.data.dailyProfit
 import com.fundband.app.data.formatProfit
 import com.fundband.app.data.groupProfit
@@ -62,9 +65,9 @@ private val CALENDAR_WEEKDAYS = listOf("日", "一", "二", "三", "四", "五",
 private val PERIOD_ORDER = listOf(ProfitPeriod.Day, ProfitPeriod.Week, ProfitPeriod.Month, ProfitPeriod.Year)
 
 @Composable
-fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: () -> Unit, onOpenDetail: (String) -> Unit) {
+fun ProfitScreen(state: FundAppState, onRefresh: (Set<String>) -> Unit, onSettings: () -> Unit, onOpenDetail: (String) -> Unit) {
   var period by rememberSaveable { mutableStateOf(ProfitPeriod.Day) }
-  var selectedCode by rememberSaveable { mutableStateOf<String?>(null) }
+  var selectedCodes by rememberSaveable { mutableStateOf(emptyList<String>()) }
   var anchorKey by rememberSaveable { mutableStateOf("") }
   var bucketKey by rememberSaveable { mutableStateOf<String?>(null) }
   var chartMode by rememberSaveable { mutableStateOf(false) }
@@ -73,48 +76,20 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
   val today = remember { LocalDate.now() }
   val muted = MaterialTheme.colorScheme.onSurfaceVariant
   val funds = state.entries.map { it.fund }.filter { state.holdings[it.code].orEmpty().isNotEmpty() }
-  val activeCode = selectedCode?.takeIf { code -> funds.any { it.code == code } }
-  val activeFunds = funds.filter { activeCode == null || it.code == activeCode }
-  val daily = remember(activeFunds, state.holdings, state.profitHistory) {
-    activeFunds.associate { fund ->
-      fund.code to dailyProfit(state.holdings[fund.code].orEmpty(), state.profitHistory[fund.code]?.prices.orEmpty())
-    }
+  val selected = funds.filter { it.code in selectedCodes }
+  val activeFunds = selected.ifEmpty { funds }
+  val daily = remember(activeFunds, state.holdings, state.profitHistory, state.tradingCalendar) {
+    activeFunds.associate { fund -> fund.code to state.dailyProfit(fund) }
   }
-  val rows = remember(daily, period) { groupProfit(daily.values.flatten(), period) }
-  // 按当前周期聚合后的每只基金序列，日历格子与下方明细都基于它
+  val rows = remember(daily, period) {
+    if (period == ProfitPeriod.Day) combineDaily(daily) else groupProfit(daily.values.flatten(), period)
+  }
   val perFund = remember(daily, period) { daily.mapValues { (_, items) -> groupProfit(items, period) } }
-  val bucketTotals = remember(perFund) {
-    perFund.values.flatten()
-      .groupBy { it.date }
-      .mapValues { (_, items) -> items.fold(BigDecimal.ZERO) { sum, item -> sum + item.amount } }
-  }
+  val bucketTotals = remember(rows) { rows.associate { it.date to it.amount } }
   val perFundBucket = remember(perFund) {
     perFund.mapValues { (_, items) -> items.associate { it.date to it.amount } }
   }
-  // 组合收益率：Σ收益 / Σ前一日市值；任一只基金算不出收益率就整格置空
-  val bucketPercents = remember(perFund, perFundBucket) {
-    val percents = perFund.mapValues { (_, items) -> items.associate { it.date to it.percent } }
-    perFundBucket.values.flatMap { it.keys }.toSet().associateWith { date ->
-      var amount = BigDecimal.ZERO
-      var base = BigDecimal.ZERO
-      var complete = true
-      for ((code, amounts) in perFundBucket) {
-        val value = amounts[date] ?: continue
-        val percent = percents[code]?.get(date)
-        amount += value
-        if (percent == null || percent.signum() == 0) {
-          if (value.signum() != 0) complete = false
-          continue
-        }
-        base += value.divide(percent.movePointLeft(2), 8, RoundingMode.HALF_UP)
-      }
-      if (complete && base.signum() > 0) {
-        amount.divide(base, 8, RoundingMode.HALF_UP).movePointRight(2)
-      } else {
-        null
-      }
-    }
-  }
+  val bucketPercents = remember(rows) { rows.associate { it.date to it.percent } }
   val lifetimeTotal = remember(perFund) {
     perFund.values.flatten().fold(BigDecimal.ZERO) { sum, item -> sum + item.amount }
   }
@@ -157,31 +132,24 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
   val incomplete = activeFunds.any { state.profitHistory[it.code] == null }
 
   Column(Modifier.fillMaxWidth()) {
-    HomeHeader("收益明细", { onRefresh(activeCode) }, onSettings, refreshEnabled = funds.isNotEmpty() && !loading)
+    HomeHeader("收益明细", { onRefresh(activeFunds.map { it.code }.toSet()) }, onSettings, refreshEnabled = funds.isNotEmpty() && !loading)
     if (funds.isEmpty()) {
       Text("在基金详情录入持有份额和生效日期后，即可查看收益。", color = muted)
       return
     }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      item { FundChip(activeCode == null, { selectedCode = null }, "自选合计") }
-      items(funds, key = { it.code }) { fund ->
-        FundChip(activeCode == fund.code, { selectedCode = fund.code }, fund.name)
-      }
-    }
-    Text(
-      when {
+    ProfitFundFilter(
+      funds = funds,
+      selected = selected,
+      onSelect = { selectedCodes = it },
+      onOpenDetail = onOpenDetail,
+      status = when {
         errors -> "部分行情获取失败，已保留可用数据"
         loading -> "正在更新历史行情"
         incomplete -> "部分历史行情尚未加载"
-        else -> "按生效份额计入价差与已录入的现金调整"
+        else -> null
       },
-      fontSize = FundTokens.Type.Supporting,
-      color = muted,
-      modifier = Modifier.padding(vertical = 8.dp),
     )
-    if (activeCode != null) {
-      TextButton(onClick = { onOpenDetail(activeCode) }) { Text("管理份额记录") }
-    }
+    Spacer(Modifier.height(10.dp))
 
     LazyColumn(contentPadding = PaddingValues(bottom = 92.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       item(key = "profit_panel") {
@@ -239,7 +207,7 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
               if (rows.isEmpty()) {
                 Text("暂无可计算的收益", color = muted)
               } else {
-                ProfitChartBody(rows, period, activeCode)
+                ProfitChartBody(rows, period, activeFunds.map { it.code })
               }
             } else {
               ProfitGrid(
@@ -273,6 +241,71 @@ fun ProfitScreen(state: FundAppState, onRefresh: (String?) -> Unit, onSettings: 
           sortAsc = sortAsc,
           onToggleSort = { sortAsc = !sortAsc },
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ProfitFundFilter(
+  funds: List<SelectedFund>,
+  selected: List<SelectedFund>,
+  onSelect: (List<String>) -> Unit,
+  onOpenDetail: (String) -> Unit,
+  status: String?,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  BackHandler(enabled = expanded) { expanded = false }
+  val single = selected.singleOrNull()
+  val label = when {
+    single != null -> single.name
+    selected.isEmpty() || selected.size == funds.size -> "自选合计"
+    else -> "已选 ${selected.size} 只基金"
+  }
+  val primary = MaterialTheme.colorScheme.primary
+  GlassCard(Modifier.fillMaxWidth()) {
+    Column {
+      Row(
+        Modifier.fillMaxWidth().clickable { expanded = !expanded }.height(44.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            label, Modifier.weight(1f, fill = false), color = primary, fontSize = FundTokens.Type.Body,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          )
+          Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            if (expanded) "收起基金" else "展开基金", Modifier.size(19.dp), tint = primary,
+          )
+        }
+        if (single != null && status == null) {
+          TextButton(onClick = { onOpenDetail(single.code) }) { Text("管理份额记录", fontSize = FundTokens.Type.Supporting) }
+        } else {
+          Text(
+            status ?: if (expanded) "点按基金可多选" else "按生效份额和现金调整计算",
+            fontSize = FundTokens.Type.Supporting, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+      if (expanded) {
+        val codes = selected.map { it.code }
+        FlowRow(
+          Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FundChip(codes.isEmpty(), { onSelect(emptyList()) }, "全部")
+          for (fund in funds) {
+            val checked = fund.code in codes
+            FundChip(
+              selected = checked,
+              onClick = { onSelect(if (checked) codes - fund.code else codes + fund.code) },
+              label = fund.name,
+            )
+          }
+        }
       }
     }
   }

@@ -71,10 +71,18 @@ function sanitizeRecord(input, kindLabel) {
   };
 }
 
-function sanitizeCalendar(input) {
+function sanitizeCalendar(input, codes) {
   if (!Array.isArray(input) || input.length > MAX_CALENDAR_DAYS) throw new Error("invalid calendar");
   let previousDate = null;
   return input.map(function (row) {
+    if (Array.isArray(row) && codes) {
+      if (row.length !== codes.length + 3) throw new Error("invalid compact calendar");
+      const funds = [];
+      codes.forEach(function (code, i) {
+        if (row[i + 3] !== null) funds.push({ code, amount: row[i + 3] });
+      });
+      row = { date: row[0], amount: row[1], percent: row[2], funds };
+    }
     assertExactKeys(row, CALENDAR_KEYS, "calendar row");
     if (typeof row.date !== "string" || !NAV_DATE_PATTERN.test(row.date) ||
         (previousDate !== null && row.date >= previousDate)) throw new Error("invalid calendar date");
@@ -145,7 +153,7 @@ function sanitizeProfit(input, version) {
     codes: codes,
     rows: rows,
     detail: detail,
-    calendar: version >= 4 && keys === PROFIT_KEYS_V4 ? sanitizeCalendar(input.calendar) : null
+    calendar: version >= 4 && keys === PROFIT_KEYS_V4 ? sanitizeCalendar(input.calendar, codes) : null
   };
 }
 
@@ -291,31 +299,47 @@ function formatCompact(value) {
   return sign + magnitude.toFixed(2);
 }
 
-function aggregateCalendar(calendar, period) {
+function aggregateCalendar(calendar, period, codes) {
   const buckets = {};
   (calendar || []).forEach(function (row) {
+    const funds = codes && codes.length ? row.funds.filter(fund => codes.indexOf(fund.code) >= 0) : row.funds;
+    if (!funds.length && codes && codes.length) return;
     const key = startOf(period, row.date);
     let bucket = buckets[key];
     if (!bucket) {
       bucket = buckets[key] = { key: key, amount: 0, percent: null, funds: {} };
     }
-    bucket.amount += Number(row.amount);
-    if (period === "day") bucket.percent = row.percent === null ? null : Number(row.percent);
-    row.funds.forEach(function (fund) {
-      bucket.funds[fund.code] = (bucket.funds[fund.code] || 0) + Number(fund.amount);
+    if (period === "day" && funds.length === row.funds.length && row.percent !== null) {
+      bucket.percent = Number(row.percent);
+    }
+    funds.forEach(function (fund) {
+      const cents = Math.round(Number(fund.amount) * 100);
+      bucket.amount += cents;
+      bucket.funds[fund.code] = (bucket.funds[fund.code] || 0) + cents;
     });
+    if (!row.funds.length) bucket.amount += Math.round(Number(row.amount) * 100);
+  });
+  Object.keys(buckets).forEach(function (key) {
+    const bucket = buckets[key];
+    bucket.amount /= 100;
+    Object.keys(bucket.funds).forEach(code => { bucket.funds[code] /= 100; });
   });
   return buckets;
 }
 
+function localProfitPage(buckets, period, page, dates = Object.keys(buckets).sort().reverse()) {
+  const start = page * MAX_PROFIT_ROWS;
+  const rows = dates.slice(start, start + MAX_PROFIT_ROWS).map(date => ({ date, amount: buckets[date].amount }));
+  return { period, rows, lastPage: Math.max(0, Math.ceil(dates.length / MAX_PROFIT_ROWS) - 1) };
+}
+
 /**
  * 小米手环 10 Pro：336x480 物理像素，designWidth 336 → 1px = 1 物理像素。
- * 卡片内宽 290（312 减去左右 11 内边距），7 列留 41 一列，3/4 列按比例摊平。
- * 高度按卡片可视 158px 反推：日 6 行、周 5 行、月/年 3 行都刚好放下。
+ * 网格内宽 287px，日 7 列、周 2 列、月 4 列、年 3 列，均含每边 1px 外距。
  */
 const CALENDAR_LAYOUT = {
   day: [39, 30],
-  week: [92, 29],
+  week: [140, 54],
   month: [68, 50],
   year: [92, 50],
 };
@@ -328,66 +352,66 @@ function calendarRowHeight(period) {
 
 function makeCell(key, label, bucket, options) {
   const amount = bucket ? bucket.amount : null;
-  const selected = options.selected === key;
   const future = !!options.future;
   const blank = !!options.blank;
+  const today = !!(options.today && options.dense);
+  const stale = today && amount === null;
   const tone = amount === null || Math.abs(amount) < 0.005 ? "flat" : amount > 0 ? "up" : "down";
-  const onTone = selected && tone !== "flat";
   let valueText = "";
   if (!blank && !future) {
     // 格子只有 39px 宽：涨跌已由底色和字色表达，去掉冗余的 + 号才能放下 5-6 个字符
-    valueText = formatCompact(amount || 0).replace(/^\+/, "");
+    valueText = stale ? "未更新" : formatCompact(amount || 0).replace(/^\+/, "");
   }
-  const classes = ["cell-" + options.columns];
+  const size = options.size || CALENDAR_LAYOUT.day;
+  const cell = {
+    key: blank ? "" : key, label, valueText, tone, blank, future,
+    percentText: bucket && bucket.percent !== null
+      ? bucket.percent.toFixed(2) + "%" : stale ? "未更新" : amount ? "—" : "0.00%",
+    today, stale, columns: options.columns,
+    width: size[0], height: size[1]
+  };
+  paintCell(cell, false);
+  return cell;
+}
+
+function paintCell(cell, selected) {
+  const { tone, blank, future } = cell;
+  const onTone = selected && tone !== "flat";
+  const classes = ["cell-" + cell.columns];
   if (blank) classes.push("cell-blank");
   else if (future) classes.push("cell-future");
   else if (onTone) classes.push("cell-selected-" + tone);
   else if (selected) classes.push("cell-selected-flat");
   // 灰底只给日视图的「今」；周/月/年的当期要保留盈亏色，跟 App 端一致
-  else if (options.today && options.dense) classes.push("cell-today");
+  else if (cell.today) classes.push("cell-today");
   else if (tone !== "flat") classes.push("cell-" + tone);
 
   // Vela 对动态 class 的解析不稳定，格子的尺寸和颜色全部走内联 style 字段。
-  const size = options.size || CALENDAR_LAYOUT.day;
+  // 将 App 的半透明选中色、今日底色和盈亏色叠在浅色卡片 #f8fbfb 上。
   let bg = "#ffffff";
-  if (blank || future) bg = "#ffffff";
+  if (blank) bg = "transparent";
+  else if (future) bg = "#ffffff";
   else if (onTone) bg = tone === "up" ? "#c5423e" : "#198052";
-  else if (selected) bg = "#36516a";
-  else if (options.today && options.dense) bg = "#eceff1";
-  else if (tone === "up") bg = "#fbe6e5";
-  else if (tone === "down") bg = "#e2f2ea";
-  return {
-    key: key,
-    label: label,
-    valueText: valueText,
-    tone: tone,
-    selected: selected,
-    blank: blank,
-    future: future,
-    cls: classes.join(" "),
-    labelCls: blank ? "" : future ? "label-future" : selected ? "label-on" : "",
-    valueCls: selected ? "value-on" : tone === "up" ? "value-up" : tone === "down" ? "value-down" : "",
-    width: size[0],
-    height: size[1],
-    bg: bg,
-    labelColor: blank || selected ? "#ffffff" : future ? "#b3bec6" : "#20262a",
-    valueColor: selected ? "#ffffff" : tone === "up" ? "#c5423e" : tone === "down" ? "#198052" : "#68747d"
-  };
+  else if (selected) bg = "#d9e7f0";
+  else if (cell.today) bg = "#e9ecec";
+  else if (tone === "up") bg = "#f2e5e4";
+  else if (tone === "down") bg = "#ddece7";
+  cell.selected = selected;
+  cell.cls = classes.join(" ");
+  cell.bg = bg;
+  cell.labelColor = blank || onTone ? "#ffffff" : future ? "#b7bec2" : "#20262a";
+  cell.valueColor = onTone ? "#ffffff" : tone === "up" ? "#c5423e" : tone === "down" ? "#198052" : "#68747d";
 }
 
 /**
- * 按当前粒度铺格子。日 → 7 列整月；周 → 3 列自然周；月 → 4 列 12 个月；年 → 3 列 9 年窗口。
- * 日视图格子只有 22px 宽，装不下金额，只靠底色表达盈亏，数值放在下方明细卡。
+ * 按当前粒度铺格子。日、周按月翻页，月按年翻页，年按 9 年窗口翻页。
  */
 function createCalendarView(calendar, period, anchor, today, selectedKey, items) {
-  const buckets = aggregateCalendar(calendar, period);
+  return buildCalendarGrid(aggregateCalendar(calendar, period), period, anchor, today, selectedKey, items);
+}
+
+function buildCalendarGrid(buckets, period, anchor, today, selectedKey, items) {
   const todayKey = startOf(period, today);
-  // 没点选时落在最近一个有数据的区间，跟 App 端一致；格子高亮和明细都用它
-  let detailKey = selectedKey && buckets[selectedKey] ? selectedKey : null;
-  if (!detailKey) {
-    const keys = Object.keys(buckets).sort();
-    detailKey = keys.length ? keys[keys.length - 1] : null;
-  }
   const cells = [];
   let title = "";
   let canNext = false;
@@ -413,11 +437,11 @@ function createCalendarView(calendar, period, anchor, today, selectedKey, items)
         const key = anchor + "-" + pad2(day);
         const future = key > today;
         cells.push(makeCell(key, key === today ? "今" : String(day), buckets[key], {
-          selected: detailKey, future: future, today: key === today, dense: true, columns: columns, size: CALENDAR_LAYOUT.day
+          future: future, today: key === today, dense: true, columns: columns, size: CALENDAR_LAYOUT.day
         }));
       }
     } else {
-      columns = 3;
+      columns = 2;
       const end = anchor + "-" + pad2(total);
       let monday = mondayOf(anchor + "-01");
       while (monday <= end) {
@@ -427,7 +451,7 @@ function createCalendarView(calendar, period, anchor, today, selectedKey, items)
           ? "本周"
           : Number(monday.slice(5, 7)) + "." + monday.slice(8, 10) + "-" + Number(sunday.slice(5, 7)) + "." + sunday.slice(8, 10);
         cells.push(makeCell(monday, label, buckets[monday], {
-          selected: detailKey, future: future, today: monday === todayKey, columns: columns, size: CALENDAR_LAYOUT.week
+          future: future, today: monday === todayKey, columns: columns, size: CALENDAR_LAYOUT.week
         }));
         monday = addDays(monday, 7);
       }
@@ -442,7 +466,7 @@ function createCalendarView(calendar, period, anchor, today, selectedKey, items)
       const key = year + "-" + pad2(month) + "-01";
       const isCurrent = key === currentMonth;
       cells.push(makeCell(key, isCurrent ? "本月" : month + "月", buckets[key], {
-        selected: detailKey, today: isCurrent, columns: columns, size: CALENDAR_LAYOUT.month
+        future: key > todayKey, today: isCurrent, columns: columns, size: CALENDAR_LAYOUT.month
       }));
     }
   } else {
@@ -456,54 +480,69 @@ function createCalendarView(calendar, period, anchor, today, selectedKey, items)
       const key = year + "-01-01";
       const isCurrent = year === thisYear;
       cells.push(makeCell(key, isCurrent ? "本年" : year + "年", buckets[key], {
-        selected: detailKey, today: isCurrent, columns: columns, size: CALENDAR_LAYOUT.year
+        today: isCurrent, columns: columns, size: CALENDAR_LAYOUT.year
       }));
     }
   }
 
-  // 没点选时落在最近一个有数据的区间，跟 App 端一致
+  const view = {
+    title, canNext, columns, weekday, cells,
+    gridHeight: Math.ceil(cells.length / columns) * calendarRowHeight(period),
+    hasCells: cells.length > 0,
+    detailTitle: detailTitleOf(period),
+    detailKey: null, detailSlot: 0, detailRange: "", detailTotalText: "", detailTone: "flat",
+    detailPercentText: "", detailRows: [], hasDetail: false
+  };
+  // 只在当前可见区间内选择最近的收益日。
+  let selected = null;
+  let latest = null;
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
+    // 翻页时按屏幕位置复用节点，占位格也需要唯一标识。
+    cell.slot = i + 1;
+    if (cell.blank || cell.future) continue;
+    if (cell.key === selectedKey) selected = cell;
+    if (buckets[cell.key]) latest = cell;
+  }
+  if (!selected) selected = latest;
+  if (selected) selectCalendarBucket(view, selected.key, buckets, period, items, selected.slot);
+  return view;
+}
+
+function selectCalendarBucket(view, key, buckets, period, items, slot) {
+  if (!key || key === view.detailKey) return;
+  const cell = slot ? view.cells[slot - 1] : view.cells.find(item => item.key === key);
+  if (!cell || cell.key !== key || cell.future || cell.blank) return;
+  const previous = view.cells[view.detailSlot - 1];
+  if (previous) paintCell(previous, false);
+  paintCell(cell, true);
+  view.detailSlot = cell.slot;
   const nameByCode = {};
   (items || []).forEach(function (item) { nameByCode[item.code] = item.name; });
-  const detailBucket = detailKey ? buckets[detailKey] : null;
-  const detailRows = detailBucket
-    ? Object.keys(detailBucket.funds)
-      .map(function (code) {
-        const amount = detailBucket.funds[code];
-        return { name: nameByCode[code] || code, amountText: formatSigned(amount), tone: toneOf(amount) };
-      })
-      .sort(function (a, b) { return parseAmountText(b.amountText) - parseAmountText(a.amountText); })
-    : [];
-
-  return {
-    title: title,
-    canNext: canNext,
-    columns: columns,
-    weekday: weekday,
-    // 显式给网格高度：Vela 的 flex-wrap 容器不设高度时可能塌成 0，格子就整片看不见
-    gridHeight: Math.ceil(cells.length / columns) * calendarRowHeight(period),
-    cells: cells,
-    hasCells: cells.length > 0,
-    detailKey: detailKey,
-    detailTitle: detailTitleOf(period),
-    detailRange: detailKey ? detailRangeOf(period, detailKey) : "",
-    detailTotalText: detailBucket ? formatSigned(detailBucket.amount) : "",
-    detailTone: detailBucket ? toneOf(detailBucket.amount) : "flat",
-    detailPercentText: detailBucket && detailBucket.percent !== null
-      ? (detailBucket.percent > 0 ? "+" : "") + detailBucket.percent.toFixed(2) + "%"
-      : "",
-    detailRows: detailRows,
-    hasDetail: detailRows.length > 0
-  };
+  const detailBucket = buckets[key];
+  view.detailKey = key;
+  view.detailRange = detailRangeOf(period, key);
+  view.detailTotalText = detailBucket ? formatSigned(detailBucket.amount) : cell.stale ? "" : "0.00";
+  view.detailTone = detailBucket ? toneOf(detailBucket.amount) : "flat";
+  view.detailPercentText = detailBucket && detailBucket.percent !== null
+    ? (detailBucket.percent > 0 ? "+" : "") + detailBucket.percent.toFixed(2) + "%" : "";
+  const funds = detailBucket ? detailBucket.funds : {};
+  const codes = Object.keys(funds).sort((a, b) => funds[b] - funds[a]);
+  // 行数不变时只更新内容，避免 Vela 反复拆建明细列表。
+  const rows = view.detailRows.length === codes.length ? view.detailRows : [];
+  codes.forEach(function (code, i) {
+    const row = rows[i] || (rows[i] = {});
+    row.name = nameByCode[code] || code;
+    row.amountText = formatSigned(funds[code]);
+    row.tone = toneOf(funds[code]);
+  });
+  if (rows !== view.detailRows) view.detailRows = rows;
+  view.hasDetail = rows.length > 0;
 }
 
 /** 明细用的两位小数金额，格子里的短格式另见 formatCompact */
 function formatSigned(value) {
   return (value > 0.004 ? "+" : "") + value.toFixed(2);
-}
-
-function parseAmountText(text) {
-  const value = Number(String(text).replace(/[^0-9.-]/g, ""));
-  return isFinite(value) ? value : 0;
 }
 
 function detailTitleOf(period) {
@@ -673,6 +712,10 @@ module.exports = {
   sanitizeCalendar,
   createProfitView,
   createCalendarView,
+  aggregateCalendar,
+  localProfitPage,
+  buildCalendarGrid,
+  selectCalendarBucket,
   createListView,
   createDetailView,
   createEmptyView,

@@ -2,6 +2,8 @@ package com.fundband.app.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
+import java.time.LocalDate
 
 /** 自选基金的展示类型。协议与本地缓存统一使用 wire 值。 */
 @Serializable
@@ -38,6 +40,8 @@ data class SelectedFund(
   val name: String,
   val kind: FundKind,
   val namePending: Boolean = name == defaultFundName(code),
+  /** null 表示尚未查到分类，后续刷新时重试。 */
+  val isQdii: Boolean? = null,
 )
 
 @Serializable
@@ -103,7 +107,16 @@ data class FundEntry(
 data class TradingCalendar(
   val days: Map<String, Boolean> = emptyMap(),
   val fetchedAtMs: Long = 0,
-)
+) {
+  fun isTradingDay(date: LocalDate): Boolean =
+    days[date.toString()] ?: (date.dayOfWeek != DayOfWeek.SATURDAY && date.dayOfWeek != DayOfWeek.SUNDAY)
+
+  fun nextTradingDay(date: LocalDate): LocalDate {
+    var next = date.plusDays(1)
+    while (!isTradingDay(next)) next = next.plusDays(1)
+    return next
+  }
+}
 
 /** 自选代码使用带市场后缀的 6 位基金代码。 */
 val FUND_CODE_PATTERN = Regex("""^\d{6}\.(OF|SH|SZ|BJ)$""")

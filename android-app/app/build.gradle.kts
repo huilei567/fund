@@ -20,8 +20,8 @@ android {
     applicationId = "com.fundband.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 8
-    versionName = "1.0.7"
+    versionCode = 15
+    versionName = "1.0.14"
     buildConfigField("boolean", "DEMO", demo.get().toString())
   }
   if (hasSigning) {

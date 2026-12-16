@@ -43,7 +43,7 @@ import com.fundband.app.data.FundFormat
 import com.fundband.app.data.FundKind
 import com.fundband.app.data.HoldingRecord
 import com.fundband.app.data.MAX_FUND_NAME_LENGTH
-import com.fundband.app.data.ProfitHistory
+import com.fundband.app.data.ProfitAmount
 import com.fundband.app.data.QuoteRecord
 import com.fundband.app.data.QuoteStatus
 import com.fundband.app.data.SHANGHAI_ZONE
@@ -51,7 +51,6 @@ import com.fundband.app.data.TradeKind
 import com.fundband.app.data.TradeRecord
 import com.fundband.app.data.UpdateMode
 import com.fundband.app.data.currentShares
-import com.fundband.app.data.dailyProfit
 import com.fundband.app.data.formatProfit
 import com.fundband.app.data.weekdayLabel
 import java.math.BigDecimal
@@ -65,7 +64,7 @@ fun FundDetailScreen(
   holdings: List<HoldingRecord>,
   trades: List<TradeRecord>,
   dcaPlans: List<DcaPlan>,
-  profitHistory: ProfitHistory?,
+  latest: ProfitAmount?,
   profitLoading: Boolean,
   profitFailed: Boolean,
   onSaveTrade: (TradeRecord) -> String?,
@@ -109,7 +108,6 @@ fun FundDetailScreen(
     }
 
     Spacer(Modifier.height(14.dp))
-    val latest = remember(holdings, profitHistory) { dailyProfit(holdings, profitHistory?.prices.orEmpty()).firstOrNull() }
     val shares = remember(holdings) { currentShares(holdings) }
     GlassCard(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(14.dp)) {

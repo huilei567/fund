@@ -7,6 +7,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.fundband.app.data.FundRepository
+import com.fundband.app.runtime.LogSource
 import com.fundband.app.runtime.XiaomiWearableBridge
 import com.fundband.app.schedule.FundRefreshWorker
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,8 @@ class FundBandApplication : Application() {
   fun checkBandConnection() {
     wearableBridge.checkConnection()
   }
+
+  suspend fun getSyncLogs(source: LogSource) = wearableBridge.getSyncLogs(source)
 
   fun refreshBandConnection() {
     wearableBridge.refreshIfDisconnected()

@@ -56,10 +56,11 @@ class MainActivity : ComponentActivity() {
             val error = if (raw.isNullOrBlank()) "读取备份文件失败" else application.repository.importBackup(raw)
             if (error != null) Toast.makeText(this@MainActivity, error, Toast.LENGTH_LONG).show()
           },
-          onRefreshProfit = application.repository::refreshProfit,
+          onRefreshProfit = application.repository::refreshProfits,
           onModeChange = application.repository::setMode,
           onCheckDataSources = application.repository::checkDataSources,
           onCheckBand = { application.checkBandConnection() },
+          onGetSyncLogs = application::getSyncLogs,
           onManualRefresh = application.repository::requestManualRefresh,
           onLoadDemo = application.repository::loadDemoData,
           onClearNotice = application.repository::clearNotice,
