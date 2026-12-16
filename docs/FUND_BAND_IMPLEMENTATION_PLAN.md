@@ -30,7 +30,7 @@
 
 ### Android
 
-- 在 `android-app/` 实现独立 Android 应用。复用 CodexQuota 的 Wearable SDK 节点发现、消息监听和重连逻辑。APK 与 RPK 使用相同的包名 `com.fundband.app` 和配套签名，可与原 CodexQuota 应用共存。 [SDK 与签名配置](../README.md#真机联调)
+- 在 `android-app/` 实现独立 Android 应用。复用 CodexQuota 的 Wearable SDK 节点发现、消息监听和重连逻辑。APK 与 RPK 使用相同的包名 `com.huilei567.fundband` 和配套签名，可与原 CodexQuota 应用共存。 [SDK 与签名配置](../README.md#真机联调)
 - 收益与自选是手机端的两个底部页面，默认打开收益。两页右上角依次提供刷新与设置。设置页保留数据源检查、更新档位和手环连接状态。
 - 自选页接受 6 位基金或 ETF 代码，自动补全 `.OF/.SH/.SZ` 后缀；最多添加 5 只，新增后尝试取数。份额、分红和费用明细保存在手机，手环同步自选行情和收益聚合结果。
 
@@ -76,6 +76,6 @@
 - **手环。** 已实现 212×520 列表页与详情页、同步状态胶囊、缓存优先展示、`refreshing` 时 8 秒复查、离线 / 同步超时 / 暂无数据状态，以及 `system.storage` 整体替换快照。`docs/band-preview.html` 已与实现同步。
 - **自动验证。** `:app:testDebugUnitTest` 32 项通过；`:app:lintDebug` 为 0 error / 6 个依赖版本提示；`:app:assembleDebug` 通过；手环 `npm run test:band` 12 项通过（快照白名单、列表 / 详情降级、涨跌格式）。
 - **手环产物修复。** 此前构建出的 RPK 只含 `app.js`，缺少 `pages/index/index.js` 与 `pages/detail/detail.js`。排查结论：与项目代码无关；`aiot build` 的 rspack 编译在进程带 `NODE_OPTIONS` 注入（本机 Agent 沙箱的 node 文件系统代理）时，会静默丢掉内层入口的资产，同一份配置反复构建会随机成功或失败。清空该环境变量后连续多次构建稳定，RPK 已包含两个页面 js（未压缩 69349 B / 53826 B），清单 `router` 与 `pages` 一致。
-- **调试产物路径。** `android-app/app/build/outputs/apk/debug/app-debug.apk` 与 `band-app/dist/com.fundband.app.debug.1.0.0.rpk`。
+- **调试产物路径。** `android-app/app/build/outputs/apk/debug/app-debug.apk` 与 `band-app/dist/com.huilei567.fundband.debug.<version>.rpk`。
 - **构建约定。** 手环构建用 `NODE_OPTIONS= npm run build`；产物校验用 `unzip -l dist/*.rpk` 确认 `app.js`、`pages/index/index.js`、`pages/detail/detail.js` 三项同时存在。
 - **待真机验收。** 手环节点发现与权限授权、蓝牙往返与断连重连、锁屏后调度延迟、净值与 ETF 报价对照、AstroBox 安装 RPK 后的页面可读性。

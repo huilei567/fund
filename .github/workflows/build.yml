@@ -1,49 +1,108 @@
 name: Build Fund Band
+
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
 
 jobs:
-  band:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check version tag
+        run: |
+          $manifest = Get-Content band-app/src/manifest.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_NAME -cne "v$($manifest.versionName)") {
+            throw "Expected tag v$($manifest.versionName), got $env:GITHUB_REF_NAME."
+          }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm --prefix band-app ci
-      - run: npm run build:band
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fund-band-debug
-          path: band-app/dist/*.rpk
-          if-no-files-found: error
-
-  android:
-    if: github.event_name != 'pull_request' && vars.XMS_AAR_URL != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: |
             17
             25
-      - name: Download Xiaomi Wearable SDK
+      - name: Prepare Android SDK and Xiaomi Wearable SDK
         env:
-          SDK_URL: ${{ vars.XMS_AAR_URL }}
+          XMS_AAR_URL: ${{ vars.XMS_AAR_URL }}
         run: |
-          curl --fail --location --proto '=https' --create-dirs "$SDK_URL" -o android-app/app/libs/xms-wearable-lib_1.4_release.aar
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0"
+          if ($LASTEXITCODE) { throw 'Android SDK installation failed.' }
+          $name = 'xms-wearable-lib_1.4_release.aar'
+          $aar = "android-app/app/libs/$name"
+          New-Item -ItemType Directory -Force android-app/app/libs | Out-Null
+          if ($env:XMS_AAR_URL) {
+            curl.exe -fsSL --proto '=https' --retry 3 $env:XMS_AAR_URL -o $aar
+            if ($LASTEXITCODE) { throw 'XMS_AAR_URL download failed.' }
+          } else {
+            $zip = "$env:RUNNER_TEMP/xiaomi.zip"
+            curl.exe -fsSL --proto '=https' --retry 3 https://cdn.cnbj3-fusion.fds.api.mi-img.com/quickapp-vela/interconnect_dev_test_demo.zip -o $zip
+            if ($LASTEXITCODE) { throw 'Xiaomi SDK download failed.' }
+            & "$env:SystemRoot\System32\tar.exe" -xf $zip -C android-app/app/libs --strip-components 2 "interconnect_dev_test_demo/libs/$name"
+            if ($LASTEXITCODE) { throw 'Xiaomi SDK extraction failed.' }
+          }
+          if ((Get-FileHash $aar).Hash -ne '9C40FD1C5409BB948523D503AF71E2978AE522C35636AFE7D64F474C0F6BC195') {
+            throw 'Unexpected Xiaomi Wearable SDK. Check the official SDK version.'
+          }
+      - run: npm --prefix band-app ci
+      - run: npm run test:band
       - working-directory: android-app
-        run: bash gradlew --no-daemon :app:assembleDebug
+        run: .\gradlew.bat :app:testDebugUnitTest "-Porg.gradle.java.installations.paths=$env:JAVA_HOME_17_X64,$env:JAVA_HOME"
+      - name: Prepare matching release keys
+        env:
+          CERTIFICATE_PEM: ${{ secrets.FUND_BAND_CERTIFICATE_PEM }}
+          PRIVATE_PEM: ${{ secrets.FUND_BAND_PRIVATE_PEM }}
+        run: |
+          if (!$env:CERTIFICATE_PEM -or !$env:PRIVATE_PEM) {
+            throw 'Configure FUND_BAND_CERTIFICATE_PEM and FUND_BAND_PRIVATE_PEM in Actions secrets.'
+          }
+          $sign = 'band-app/sign/release'
+          New-Item -ItemType Directory -Force $sign | Out-Null
+          Set-Content "$sign/certificate.pem" $env:CERTIFICATE_PEM -Encoding ascii
+          Set-Content "$sign/private.pem" $env:PRIVATE_PEM -Encoding ascii
+          $env:STORE_PASS = [guid]::NewGuid().ToString('N')
+          $store = "$env:RUNNER_TEMP/fund-band.p12".Replace('\','/')
+          openssl pkcs12 -export -in "$sign/certificate.pem" -inkey "$sign/private.pem" -name fundband -out $store -passout env:STORE_PASS
+          if ($LASTEXITCODE) { throw 'Cannot create Android signing keystore.' }
+          @(
+            "fundBandStoreFile=$store"
+            "fundBandStorePassword=$env:STORE_PASS"
+            "fundBandKeyAlias=fundband"
+            "fundBandKeyPassword=$env:STORE_PASS"
+          ) | Set-Content android-app/local.properties -Encoding ascii
+      - name: Build and verify signed APK and RPK
+        id: release
+        run: .\build-release.ps1 -NoVersionBump
       - uses: actions/upload-artifact@v4
         with:
-          name: fund-android-debug
-          path: android-app/app/build/outputs/apk/debug/*.apk
+          name: fund-band-${{ github.ref_name }}
+          path: ${{ steps.release.outputs.directory }}
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fund-band-${{ github.ref_name }}
+          path: dist
+      - name: Publish both packages to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          apk="dist/基金看板-$version.apk"
+          rpk="dist/基金看板-手环-$version.rpk"
+          test -s "$apk" && test -s "$rpk" || exit 1
+          gh release create "$GITHUB_REF_NAME" "$apk" "$rpk" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "基金看板 $version" --generate-notes

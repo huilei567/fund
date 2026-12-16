@@ -9,6 +9,32 @@ $localConfig = Join-Path $android 'local.properties'
 $certificatePath = Join-Path $band 'sign\release\certificate.pem'
 $privateKeyPath = Join-Path $band 'sign\release\private.pem'
 $sdkLibrary = Join-Path $android 'app\libs\xms-wearable-lib_1.4_release.aar'
+$gradleFile = Join-Path $android 'app\build.gradle.kts'
+$manifestFile = Join-Path $band 'src\manifest.json'
+$resourceFile = Join-Path $root 'manifest_v2.json'
+$originalGradle = [IO.File]::ReadAllText($gradleFile)
+$originalManifest = [IO.File]::ReadAllText($manifestFile)
+$originalResource = [IO.File]::ReadAllText($resourceFile)
+$manifest = $originalManifest | ConvertFrom-Json
+$resource = $originalResource | ConvertFrom-Json
+$oldCode = $manifest.versionCode
+$oldName = $manifest.versionName
+
+if ($originalGradle -cnotmatch 'applicationId\s*=\s*"([^"]+)"' -or $Matches[1] -cne $manifest.package -or
+    $resource.item.id -cne $manifest.package) {
+  throw 'Android applicationId, Vela package and AstroBox resource ID must match.'
+}
+if ($oldName -notmatch '^\d+\.\d+\.\d+$' -or $originalGradle -notmatch 'versionName\s*=\s*"([^"]+)"' -or
+    $Matches[1] -ne $oldName -or $originalGradle -notmatch 'versionCode\s*=\s*(\d+)' -or [int]$Matches[1] -ne $oldCode) {
+  throw 'Android and Vela versions must match before building.'
+}
+$downloads = @($resource.downloads.xmb10p, $resource.ext.trialDownloads.xmb10p)
+foreach ($entry in $downloads) {
+  if ($entry.version -ne $oldName -or $entry.versionCode -ne $oldCode -or
+      $entry.file_name -cnotin @("downloads/基金看板-手环-$oldName.rpk", "downloads/trial/基金看板-手环-$oldName.rpk")) {
+    throw 'AstroBox downloads must match the current app version.'
+  }
+}
 
 function Invoke-Build([string]$Executable, [string[]]$BuildArguments) {
   & $Executable @BuildArguments
@@ -48,6 +74,7 @@ $apksigner = Join-Path $apksigner 'apksigner.bat'
 $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $java = Get-Command java.exe -ErrorAction SilentlyContinue
 $javaHomes = @($env:JAVA_HOME)
+if ($env:JAVA_HOME_17_X64) { $javaHomes += $env:JAVA_HOME_17_X64 }
 if ($java) { $javaHomes += Split-Path (Split-Path $java.Source) }
 $studio = Get-ItemProperty -Path 'HKCU:\SOFTWARE\Android Studio', 'HKLM:\SOFTWARE\Android Studio' -ErrorAction SilentlyContinue |
   Where-Object Path | Select-Object -First 1 -ExpandProperty Path
@@ -78,22 +105,9 @@ if ($Check) {
 }
 
 # ---- 版本号自增：每次打包 +1，Android 与手环两侧同步 ----
-# 不递增 versionCode 时系统会认为还是同一个包，覆盖安装容易被拦下，只能先卸载。
-$gradleFile = Join-Path $android 'app\build.gradle.kts'
-$manifestFile = Join-Path $band 'src\manifest.json'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$originalGradle = [IO.File]::ReadAllText($gradleFile)
-$originalManifest = [IO.File]::ReadAllText($manifestFile)
 
 if (-not $NoVersionBump) {
-  if ($originalGradle -notmatch 'versionCode\s*=\s*(\d+)') {
-    throw 'Cannot find versionCode in android-app/app/build.gradle.kts.'
-  }
-  $oldCode = [int]$Matches[1]
-  if ($originalGradle -notmatch 'versionName\s*=\s*"([0-9][0-9.]*)"') {
-    throw 'Cannot find versionName in android-app/app/build.gradle.kts.'
-  }
-  $oldName = $Matches[1]
   $newCode = $oldCode + 1
   $segments = $oldName.Split('.')
   $segments[$segments.Length - 1] = [string]([int]$segments[$segments.Length - 1] + 1)
@@ -104,14 +118,12 @@ if (-not $NoVersionBump) {
   $newManifest = $originalManifest -replace '"versionCode"\s*:\s*\d+', "`"versionCode`": $newCode"
   $newManifest = $newManifest -replace '"versionName"\s*:\s*"[^"]*"', "`"versionName`": `"$newName`""
 
-  [IO.File]::WriteAllText($gradleFile, $newGradle, $utf8NoBom)
-  [IO.File]::WriteAllText($manifestFile, $newManifest, $utf8NoBom)
+  $manifest = $newManifest | ConvertFrom-Json
   Write-Host "Version: $oldName ($oldCode) -> $newName ($newCode)"
 } else {
   Write-Host 'Version bump skipped (-NoVersionBump).'
 }
 
-$manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
 $rpkName = "$($manifest.package).release.$($manifest.versionName).rpk"
 $rpk = Join-Path $band "dist\$rpkName"
 $previousRpkTime = (Get-Item -LiteralPath $rpk -ErrorAction SilentlyContinue).LastWriteTimeUtc
@@ -121,7 +133,11 @@ foreach ($name in @('JAVA_HOME', 'GRADLE_USER_HOME', 'NODE_OPTIONS')) {
 }
 
 try {
-  if ($studioJava) {
+  if (-not $NoVersionBump) {
+    [IO.File]::WriteAllText($gradleFile, $newGradle, $utf8NoBom)
+    [IO.File]::WriteAllText($manifestFile, $newManifest, $utf8NoBom)
+  }
+  if ($studioJava -and $env:GITHUB_ACTIONS -ne 'true') {
     $env:JAVA_HOME = $studioJava
     $javaHomes += $studioJava
   } elseif ($javaHomes.Count) {
@@ -154,7 +170,8 @@ try {
   $apkDir = Join-Path $android 'app\build\outputs\apk\release'
   $apkInfo = Get-Content -LiteralPath (Join-Path $apkDir 'output-metadata.json') -Raw | ConvertFrom-Json
   $apkOutput = @($apkInfo.elements)
-  if ($apkInfo.applicationId -ne $manifest.package -or $apkInfo.variantName -ne 'release' -or $apkOutput.Count -ne 1) {
+  if ($apkInfo.applicationId -cne $manifest.package -or $apkInfo.variantName -ne 'release' -or $apkOutput.Count -ne 1 -or
+      $apkOutput[0].versionName -ne $manifest.versionName -or $apkOutput[0].versionCode -ne $manifest.versionCode) {
     throw 'The Android release metadata does not match the band app.'
   }
   $apk = Join-Path $apkDir $apkOutput[0].outputFile
@@ -183,7 +200,8 @@ try {
     }
     $reader = [IO.StreamReader]::new($zip.GetEntry('manifest.json').Open())
     try { $rpkInfo = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-    if ($rpkInfo.package -ne $apkInfo.applicationId -or $rpkInfo.versionName -ne $manifest.versionName) {
+    if ($rpkInfo.package -cne $apkInfo.applicationId -or $rpkInfo.versionName -ne $manifest.versionName -or
+        $rpkInfo.versionCode -ne $manifest.versionCode) {
       throw 'The RPK identity does not match the expected release.'
     }
   } finally { $zip.Dispose() }
@@ -195,10 +213,25 @@ try {
   $release = New-Item -ItemType Directory -Path (Join-Path $dist.FullName (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
   $apkTarget = Join-Path $release.FullName "基金看板-$($apkOutput[0].versionName).apk"
   $rpkTarget = Join-Path $release.FullName "基金看板-手环-$($manifest.versionName).rpk"
+  $added = @()
   try {
     Copy-Item -LiteralPath $apk -Destination $apkTarget
     Copy-Item -LiteralPath $rpk -Destination $rpkTarget
+    if (-not $NoVersionBump) {
+      $updated = $originalResource
+      foreach ($entry in $downloads) {
+        $relative = $entry.file_name.Replace("$oldName.rpk", "$newName.rpk")
+        $target = Join-Path $root $relative
+        [IO.File]::Copy($rpk, $target)
+        $added += $target
+        $updated = $updated.Replace($entry.file_name, $relative)
+      }
+      $updated = $updated -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$newName`""
+      $updated = $updated -replace '"versionCode"\s*:\s*\d+', "`"versionCode`": $newCode"
+      [IO.File]::WriteAllText($resourceFile, $updated, $utf8NoBom)
+    }
   } catch {
+    foreach ($file in $added) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $apkTarget, $rpkTarget -ErrorAction SilentlyContinue
     if (!(Get-ChildItem -LiteralPath $release.FullName -Force)) {
       Remove-Item -LiteralPath $release.FullName -ErrorAction SilentlyContinue
@@ -206,6 +239,7 @@ try {
     throw
   }
   Write-Host 'Both release packages use the same signing certificate.'
+  if ($env:GITHUB_OUTPUT) { "directory=$($release.FullName)" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append }
   $apkTarget
   $rpkTarget
 } catch {
@@ -213,6 +247,7 @@ try {
   if (-not $NoVersionBump) {
     [IO.File]::WriteAllText($gradleFile, $originalGradle, $utf8NoBom)
     [IO.File]::WriteAllText($manifestFile, $originalManifest, $utf8NoBom)
+    [IO.File]::WriteAllText($resourceFile, $originalResource, $utf8NoBom)
     Write-Host "Build failed, version rolled back to $oldName ($oldCode)."
   }
   throw

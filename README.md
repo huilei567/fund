@@ -1,6 +1,6 @@
 # 基金看板
 
-Android 手机定时检查自选基金的正式净值和 ETF 场内价格，通过小米运动健康将行情快照同步到小米手环 10。手机端与手环端的应用包名均为 `com.fundband.app`。
+Android 手机定时检查自选基金的正式净值和 ETF 场内价格，通过小米运动健康将行情快照同步到小米手环 10。手机端与手环端的应用包名均为 `com.huilei567.fundband`。
 
 在编辑器中打开 `fund-band/` 作为项目根目录。`android-app/` 和 `band-app/` 都归根目录的 Git 仓库管理。
 
@@ -24,9 +24,26 @@ NODE_OPTIONS= npm run build
 
 ## GitHub Actions
 
-推送到 main、提交 PR 或手动运行 Build Fund Band 会构建手环调试包。在运行详情的 Artifacts 下载并解压。
+只有推送 `v主版本.次版本.补丁版本` 标签才会触发 [Build Fund Band](.github/workflows/build.yml)。普通分支推送和 PR 不触发。工作流先运行双端测试，再以 `-NoVersionBump` 构建签名 APK 和 RPK。校验通过后，两份安装包一起上传到 Actions Artifacts 和对应的 GitHub Release。AstroBox 仍需在创作者平台单独提交审核。
 
-如需同时构建 Android 调试包，在 Settings → Secrets and variables → Actions → Variables 添加仓库变量 `XMS_AAR_URL`，填写小米 Wearable SDK 1.4 AAR 的 HTTPS 直链（不含凭据）。配置后推送 main 或手动运行即可。双端配套签名请使用下方本地发布脚本。
+首次使用前，在 GitHub 仓库的 Settings → Secrets and variables → Actions → Secrets 添加以下两个仓库密钥。复制完整 PEM 文本，包括首尾标记和换行，勿放入 Variables 或提交到 Git。
+
+| Secret | 内容来源 |
+| --- | --- |
+| `FUND_BAND_CERTIFICATE_PEM` | `band-app/sign/release/certificate.pem` |
+| `FUND_BAND_PRIVATE_PEM` | `band-app/sign/release/private.pem` |
+
+工作流用同一对 PEM 临时生成 Android 签名库。默认从[小米设备通信文档](https://iot.mi.com/vela/quickapp/zh/features/network/interconnect.html)提供的示例包提取 Wearable SDK 1.4，并校验 AAR 的 SHA-256。可选仓库变量 `XMS_AAR_URL` 仍支持同一 AAR 的公开 HTTPS 直链。
+
+在本地完成打包并提交版本文件、源码和 `downloads/` 下的新增文件后，将提交和对应标签推送到 GitHub。本仓库的 GitHub 远端名为 `github`。以下命令以 1.0.15 为例，标签必须与源码版本一致。
+
+```sh
+git push github main
+git tag v1.0.15
+git push github v1.0.15
+```
+
+从 1.0.15 起使用新包名。升级前先用旧手机版导出备份，在新应用导入后确认数据完整，再移除旧版。手环也需要安装新包名的配套 RPK。
 
 ## Windows 一键发布
 
@@ -38,7 +55,7 @@ NODE_OPTIONS= npm run build
 
 脚本按顺序构建签名版 APK 和 RPK，核对包名及配套证书，统一输出到 `dist/<打包时间>/`。首次运行需要准备下文的 SDK 和[双端签名](#真机联调)，以及 PATH 中的 Node.js 和 npm。Gradle 守护进程使用 JDK 25（可使用当前 Android Studio 自带的 JBR 25），Android 编译工具链使用 JDK 17。
 
-只检查当前打包环境可在命令末尾加上 `-Check`。
+默认同时递增两端的补丁版本和 versionCode，成功后更新 `manifest_v2.json` 以及 `downloads/`、`downloads/trial/` 中的手环包。只检查环境使用 `-Check`，按当前版本重新构建到 `dist/` 使用 `-NoVersionBump`。
 
 ## Android 手机端
 
@@ -67,7 +84,7 @@ cd android-app
 
 ## 小米手环端
 
-使用 AIoT IDE 的「调试」按钮时，打开 Vela 子目录 `band-app/`，选择模拟器。日志中的目标包名应为 `com.fundband.app`。模拟器未收到快照时显示「暂无数据」。
+使用 AIoT IDE 的「调试」按钮时，打开 Vela 子目录 `band-app/`，选择模拟器。日志中的目标包名应为 `com.huilei567.fundband`。模拟器未收到快照时显示「暂无数据」。
 
 ```sh
 cd band-app
@@ -76,7 +93,7 @@ npm run test:band
 NODE_OPTIONS= npm run build
 ```
 
-调试 RPK 位于 `band-app/dist/com.fundband.app.debug.1.0.0.rpk`。可用 `unzip -l` 核对 `app.js`、`pages/index/index.js` 和 `pages/detail/detail.js`。
+调试 RPK 位于 `band-app/dist/com.huilei567.fundband.debug.<version>.rpk`。可用 `unzip -l` 核对 `app.js`、`pages/index/index.js` 和 `pages/detail/detail.js`。
 
 右侧没有出现 Vela 模拟器时，按以下顺序检查：
 

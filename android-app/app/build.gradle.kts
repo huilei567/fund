@@ -14,14 +14,14 @@ val hasSigning = keys.all { !local.getProperty(it).isNullOrBlank() }
 val demo = providers.gradleProperty("fundBandDemo").orElse("false").map(String::toBoolean)
 
 android {
-  namespace = "com.fundband.app"
+  namespace = "com.huilei567.fundband"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.fundband.app"
+    applicationId = "com.huilei567.fundband"
     minSdk = 26
     targetSdk = 36
-    versionCode = 15
-    versionName = "1.0.14"
+    versionCode = 17
+    versionName = "1.0.16"
     buildConfigField("boolean", "DEMO", demo.get().toString())
   }
   if (hasSigning) {
