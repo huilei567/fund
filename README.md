@@ -2,6 +2,22 @@
 
 Android 手机定时检查自选基金的正式净值和 ETF 场内价格，通过小米运动健康将行情快照同步到小米手环 10。手机端与手环端的应用包名均为 `com.huilei567.fundband`。
 
+## 产品截图
+
+Android 自选基金列表。
+
+![Android 自选基金](media/android-watchlist.png)
+
+Android 收益日历。
+
+![Android 收益日历](media/android-profit-calendar.png)
+
+手环自选行情、收益日历和收益图表。图中使用示例数据。
+
+| 自选行情 | 收益日历 | 收益图表 |
+| --- | --- | --- |
+| ![手环自选行情](media/band-watchlist.png) | ![手环收益日历](media/band-calendar.png) | ![手环收益图表](media/band-chart.png) |
+
 在编辑器中打开 `fund-band/` 作为项目根目录。`android-app/` 和 `band-app/` 都归根目录的 Git 仓库管理。
 
 | 目录 | 内容 |
