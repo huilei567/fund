@@ -104,30 +104,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          apk="dist/基金看板-$version.apk"
-          rpk="dist/基金看板-手环-$version.rpk"
-          test -s "$apk" && test -s "$rpk" || exit 1
+          apk="FundBand-Android-$version.apk"
+          rpk="FundBand-Vela-$version.rpk"
+          mv "dist/基金看板-$version.apk" "dist/$apk"
+          mv "dist/基金看板-手环-$version.rpk" "dist/$rpk"
+          test -s "dist/$apk" && test -s "dist/$rpk" || exit 1
+          repo_url="https://github.com/$GITHUB_REPOSITORY"
+          download="$repo_url/releases/download/$GITHUB_REF_NAME"
           notes_file=$(mktemp)
           trap 'rm -f "$notes_file"' EXIT
           cat > "$notes_file" <<EOF
-          ## 产品截图
+          | Android 手机 | 小米手环 10 Pro |
+          | --- | --- |
+          | [下载手机版 APK]($download/$apk) | [下载手环版 RPK]($download/$rpk) |
 
-          ### Android 自选基金列表
+          在手机上安装 APK，通过 AstroBox 将 RPK 安装到手环。两端通过小米运动健康同步数据。
 
-          ![Android 自选基金](https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/media/android-watchlist.png)
-
-          ### Android 收益日历
-
-          ![Android 收益日历](https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/media/android-profit-calendar.png)
-
-          ### 手环自选行情、收益日历和收益图表
-
-          | 自选行情 | 收益日历 | 收益图表 |
-          | --- | --- | --- |
-          | ![自选行情](https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/media/band-watchlist.png) | ![收益日历](https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/media/band-calendar.png) | ![收益图表](https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/media/band-chart.png) |
-
-          图中使用示例数据。
+          [查看产品截图]($repo_url/blob/$GITHUB_SHA/README.md#产品截图)
           EOF
-          gh release create "$GITHUB_REF_NAME" "$apk" "$rpk" \
+          gh release create "$GITHUB_REF_NAME" "dist/$apk" "dist/$rpk" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "基金看板 $version" \
             --notes-file "$notes_file" --generate-notes
