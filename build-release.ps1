@@ -28,12 +28,10 @@ if ($oldName -notmatch '^\d+\.\d+\.\d+$' -or $originalGradle -notmatch 'versionN
     $Matches[1] -ne $oldName -or $originalGradle -notmatch 'versionCode\s*=\s*(\d+)' -or [int]$Matches[1] -ne $oldCode) {
   throw 'Android and Vela versions must match before building.'
 }
-$downloads = @($resource.downloads.xmb10p, $resource.ext.trialDownloads.xmb10p)
-foreach ($entry in $downloads) {
-  if ($entry.version -ne $oldName -or $entry.versionCode -ne $oldCode -or
-      $entry.file_name -cnotin @("downloads/基金看板-手环-$oldName.rpk", "downloads/trial/基金看板-手环-$oldName.rpk")) {
-    throw 'AstroBox downloads must match the current app version.'
-  }
+$download = $resource.downloads.xmb10p
+if ($download.version -ne $oldName -or $download.versionCode -ne $oldCode -or
+    $download.file_name -cne "downloads/基金看板-手环-$oldName.rpk") {
+  throw 'AstroBox downloads must match the current app version.'
 }
 
 function Invoke-Build([string]$Executable, [string[]]$BuildArguments) {
@@ -213,25 +211,22 @@ try {
   $release = New-Item -ItemType Directory -Path (Join-Path $dist.FullName (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
   $apkTarget = Join-Path $release.FullName "基金看板-$($apkOutput[0].versionName).apk"
   $rpkTarget = Join-Path $release.FullName "基金看板-手环-$($manifest.versionName).rpk"
-  $added = @()
+  $added = $null
   try {
     Copy-Item -LiteralPath $apk -Destination $apkTarget
     Copy-Item -LiteralPath $rpk -Destination $rpkTarget
     if (-not $NoVersionBump) {
-      $updated = $originalResource
-      foreach ($entry in $downloads) {
-        $relative = $entry.file_name.Replace("$oldName.rpk", "$newName.rpk")
-        $target = Join-Path $root $relative
-        [IO.File]::Copy($rpk, $target)
-        $added += $target
-        $updated = $updated.Replace($entry.file_name, $relative)
-      }
+      $relative = $download.file_name.Replace("$oldName.rpk", "$newName.rpk")
+      $target = Join-Path $root $relative
+      [IO.File]::Copy($rpk, $target)
+      $added = $target
+      $updated = $originalResource.Replace($download.file_name, $relative)
       $updated = $updated -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$newName`""
       $updated = $updated -replace '"versionCode"\s*:\s*\d+', "`"versionCode`": $newCode"
       [IO.File]::WriteAllText($resourceFile, $updated, $utf8NoBom)
     }
   } catch {
-    foreach ($file in $added) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
+    if ($added) { Remove-Item -LiteralPath $added -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $apkTarget, $rpkTarget -ErrorAction SilentlyContinue
     if (!(Get-ChildItem -LiteralPath $release.FullName -Force)) {
       Remove-Item -LiteralPath $release.FullName -ErrorAction SilentlyContinue

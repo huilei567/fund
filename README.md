@@ -71,7 +71,7 @@ git push github v1.0.15
 
 脚本按顺序构建签名版 APK 和 RPK，核对包名及配套证书，统一输出到 `dist/<打包时间>/`。首次运行需要准备下文的 SDK 和[双端签名](#真机联调)，以及 PATH 中的 Node.js 和 npm。Gradle 守护进程使用 JDK 25（可使用当前 Android Studio 自带的 JBR 25），Android 编译工具链使用 JDK 17。
 
-默认同时递增两端的补丁版本和 versionCode，成功后更新 `manifest_v2.json` 以及 `downloads/`、`downloads/trial/` 中的手环包。只检查环境使用 `-Check`，按当前版本重新构建到 `dist/` 使用 `-NoVersionBump`。
+默认同时递增两端的补丁版本和 versionCode，成功后更新 `manifest_v2.json` 以及 `downloads/` 中的正式手环包。只检查环境使用 `-Check`，按当前版本重新构建到 `dist/` 使用 `-NoVersionBump`。
 
 ## Android 手机端
 

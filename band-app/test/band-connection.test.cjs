@@ -10,6 +10,21 @@ const script = file.match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, "")
   .replace("export default {", "module.exports = {");
 
+test("手环滚动区在底栏上方，常用按钮触控高度至少 40px", () => {
+  const css = file.split("<style>")[1];
+  function pixels(name, property = "height") {
+    const rule = new RegExp("\\." + name + "(?:, [^{]+)? \\{[^}]*?\\s" + property + ": (\\d+)px;");
+    return Number(css.match(rule)[1]);
+  }
+  const top = pixels("header", "margin-top") + pixels("header") +
+    pixels("status-line") + pixels("status-line", "margin-bottom");
+  assert.ok(top + pixels("content-scroll") + 8 <=
+    pixels("page") - pixels("tabs", "bottom") - pixels("tabs"));
+  for (const name of ["header-action", "period", "tool", "tool-text", "nav-arrow", "page-action", "tab"]) {
+    assert.ok(pixels(name) >= 40, name);
+  }
+});
+
 function createBand(connection, storage = { get() {}, set() {} }) {
   const module = { exports: {} };
   const pending = new Map();
@@ -102,6 +117,32 @@ test("month paging has stable cell slots, unique even for placeholders", () => {
   assert.equal(page.calendar.detailKey, "2024-11-29");
   page.shiftCalendar(1);
   assert.equal(page.calendar.detailKey, "2024-12-14");
+});
+
+test("paging reuses grid cells and detail rows, including across different month lengths", () => {
+  const page = calendarPage();
+  const view = page.calendar;
+  const cells = view.cells.slice();
+  const row = view.detailRows[0];
+  page.connected = true;
+  page.shiftCalendar(-1);
+  assert.ok(page.calendar === view);
+  assert.ok(cells.every((cell, i) => view.cells[i] === cell));
+  assert.ok(view.detailRows[0] === row);
+  assert.equal(view.cells.length, 35);
+  assert.equal(view.cells[0].blank, true);
+  assert.equal(view.cells[33].key, "2024-11-29");
+  assert.equal(view.cells[33].selected, true);
+  page.shiftCalendar(-1);
+  assert.equal(view.detailKey, null);
+  assert.equal(view.detailRows.length, 0);
+  assert.equal(view.cells.some(cell => cell.selected), false);
+  page.shiftCalendar(1);
+  page.shiftCalendar(1);
+  assert.equal(view.cells.length, 31);
+  assert.equal(view.cells[0].key, "2024-12-01");
+  assert.equal(view.detailKey, "2024-12-14");
+  assert.equal(view.detailRows[0].name, funds[2].name);
 });
 
 test("calendar swipes page by month, year and nine-year ranges without moving beyond today", () => {

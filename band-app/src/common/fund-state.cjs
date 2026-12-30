@@ -337,7 +337,7 @@ function localProfitPage(buckets, period, page, dates = Object.keys(buckets).sor
  * 网格内宽 287px，日 7 列、周 2 列、月 4 列、年 3 列，均含每边 1px 外距。
  */
 const CALENDAR_LAYOUT = {
-  day: [39, 30],
+  day: [39, 40],
   week: [140, 54],
   month: [68, 50],
   year: [92, 50],

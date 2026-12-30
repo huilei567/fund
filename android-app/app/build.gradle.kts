@@ -20,8 +20,8 @@ android {
     applicationId = "com.huilei567.fundband"
     minSdk = 26
     targetSdk = 36
-    versionCode = 18
-    versionName = "1.0.17"
+    versionCode = 19
+    versionName = "1.0.18"
     buildConfigField("boolean", "DEMO", demo.get().toString())
   }
   if (hasSigning) {

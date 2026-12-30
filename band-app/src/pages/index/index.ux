@@ -19,7 +19,7 @@
       <text class="status-time" if="{{statusTimeText}}">{{statusTimeText}}</text>
     </div>
 
-    <stack class="content-stack">
+    <stack class="content-stack {{screen === 'settings' ? 'settings-height' : ''}}">
       <scroll class="content-scroll" scroll-y="true" show="{{screen === 'profit'}}">
         <div class="profit-panel">
           <div class="scope-row">
@@ -126,7 +126,6 @@
             </div>
             <text class="detail-end">{{calendar.hasDetail ? '没有更多了~' : '该区间暂无收益记录'}}</text>
           </div>
-          <div class="tabs-clearance"></div>
         </div>
       </scroll>
 
@@ -143,7 +142,6 @@
             </div>
             <div class="row-divider"></div>
           </div>
-          <div class="tabs-clearance"></div>
         </div>
 
         <div class="empty" if="{{!hasItems}}">
@@ -152,7 +150,7 @@
         </div>
       </scroll>
 
-      <scroll class="content-scroll" scroll-y="true" if="{{screen === 'settings'}}">
+      <scroll class="content-scroll settings-height" scroll-y="true" if="{{screen === 'settings'}}">
         <div class="settings-card">
           <text class="settings-label">更新档位</text>
           <text class="settings-value">{{modeLabel}}</text>
@@ -226,6 +224,20 @@ function shiftAnchor(period, anchor, delta) {
   const parts = anchor.split("-").map(Number)
   const date = new Date(Date.UTC(parts[0], parts[1] - 1 + delta, 1))
   return date.getUTCFullYear() + "-" + pad2(date.getUTCMonth() + 1)
+}
+
+// 保留 Vela 已观察的格子和明细行，只在行数变化时增删尾部。
+function updateCalendarRows(rows, next) {
+  const count = Math.min(rows.length, next.length)
+  for (let i = 0; i < count; i++) {
+    const row = rows[i]
+    const source = next[i]
+    for (const key in source) {
+      if (row[key] !== source[key]) row[key] = source[key]
+    }
+  }
+  if (rows.length > count) rows.splice(count, rows.length - count)
+  if (next.length > count) rows.push(...next.slice(count))
 }
 
 function parseMessage(event) {
@@ -825,9 +837,18 @@ export default {
 
   showCalendarPage() {
     if (!this.anchorKey) this.anchorKey = defaultAnchor(this.profitPeriod)
-    this.calendar = buildCalendarGrid(
+    const next = buildCalendarGrid(
       calendarBuckets, this.profitPeriod, this.anchorKey, todayText(), this.bucketKey, this.items
     )
+    const view = this.calendar
+    if (view.columns !== next.columns) {
+      this.calendar = next
+      return
+    }
+    for (const key in next) {
+      if (key === "cells" || key === "detailRows") updateCalendarRows(view[key], next[key])
+      else if (view[key] !== next[key]) view[key] = next[key]
+    }
   },
 
   setChartMode(chart) {
@@ -1003,8 +1024,7 @@ export default {
    内缩交给子元素的宽度/margin 完成。这样运行时无论把 width 解释成
    content-box 还是 border-box，结果都一致——之前卡片写 290 + 11 内距，
    实际只画出 290，于是整体左移、右侧空出一条，就是踩了这个歧义。
-   纵向预算：24 顶垫 | 38 标题 | 18+4 状态 | 396 滚动区 = 480，底栏悬浮在滚动区上方。
-   卡片 246 = 30 导航 | 6 间距 | 16 星期 | 192 网格（6 行 × 30 高 + 上下各 1 间距） */
+   纵向预算：20 顶垫 | 44 标题 | 18+4 状态 | 324 滚动区 | 8 间距 | 50 底栏 | 12 底垫 */
 .page {
   position: relative;
   width: 336px;
@@ -1015,9 +1035,9 @@ export default {
 }
 
 .header {
-  width: 312px;
-  height: 38px;
-  margin-top: 24px;
+  width: 292px;
+  height: 44px;
+  margin-top: 20px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
@@ -1033,7 +1053,7 @@ export default {
 
 .header-action, .back-action {
   width: 44px;
-  height: 40px;
+  height: 44px;
   align-items: center;
   justify-content: center;
 }
@@ -1104,9 +1124,13 @@ export default {
 
 .content-stack, .content-scroll {
   width: 312px;
-  height: 396px;
+  height: 324px;
   flex-shrink: 0;
   flex-direction: column;
+}
+
+.settings-height {
+  height: 374px;
 }
 
 /* ---- 收益页 ---- */
@@ -1163,9 +1187,9 @@ export default {
 
 .scope-option {
   width: 312px;
-  height: 36px;
-  line-height: 36px;
-  border-radius: 18px;
+  height: 44px;
+  line-height: 44px;
+  border-radius: 22px;
   margin-top: 4px;
   font-size: 16px;
   text-align: center;
@@ -1176,7 +1200,7 @@ export default {
 /* 第二行：周期 + 金额/百分比 */
 .filter-row {
   width: 312px;
-  height: 36px;
+  height: 44px;
   margin-top: 6px;
   margin-bottom: 2px;
   flex-shrink: 0;
@@ -1187,7 +1211,7 @@ export default {
 
 .periods {
   width: 208px;
-  height: 36px;
+  height: 44px;
   flex-direction: row;
   align-items: center;
   border-radius: 18px;
@@ -1196,9 +1220,9 @@ export default {
 
 .period {
   flex: 1;
-  height: 32px;
-  line-height: 32px;
-  border-radius: 16px;
+  height: 40px;
+  line-height: 40px;
+  border-radius: 20px;
   background-color: #e7ebed;
   margin-left: 2px;
   margin-right: 2px;
@@ -1212,18 +1236,18 @@ export default {
 }
 
 .tool-group {
-  height: 30px;
-  padding: 3px;
-  border-radius: 18px;
+  height: 42px;
+  padding: 1px;
+  border-radius: 21px;
   background-color: #e7ebed;
   flex-direction: row;
   align-items: center;
 }
 
 .tool {
-  width: 44px;
-  height: 30px;
-  border-radius: 15px;
+  width: 46px;
+  height: 40px;
+  border-radius: 20px;
   align-items: center;
   justify-content: center;
 }
@@ -1273,13 +1297,13 @@ export default {
 }
 
 .tool-text {
-  width: 44px;
-  height: 30px;
-  border-radius: 15px;
+  width: 46px;
+  height: 40px;
+  border-radius: 20px;
   color: #68747d;
   font-size: 19px;
   font-weight: bold;
-  line-height: 30px;
+  line-height: 40px;
   text-align: center;
 }
 
@@ -1288,8 +1312,7 @@ export default {
   color: #176faf;
 }
 
-/* ---- 卡片：内容盒 290，加 11 内距后外框 312 铺满面板 ----
-   竖向 222 = 11 内距 + 34 导航 + 8 + 158 视图区 + 11 内距 */
+/* ---- 收益卡片 ---- */
 .profit-card, .settings-card, .detail-card {
   border-radius: 20px;
   padding: 0px;
@@ -1305,7 +1328,7 @@ export default {
 
 .nav-row {
   width: 290px;
-  height: 30px;
+  height: 44px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
@@ -1313,18 +1336,18 @@ export default {
 }
 
 .nav-arrow {
-  width: 30px;
-  height: 30px;
-  border-radius: 15px;
+  width: 48px;
+  height: 44px;
+  border-radius: 22px;
   background-color: #ffffff;
   color: #20262a;
-  font-size: 21px;
-  line-height: 28px;
+  font-size: 28px;
+  line-height: 42px;
   text-align: center;
 }
 
 .nav-title {
-  width: 210px;
+  width: 194px;
   color: #20262a;
   font-size: 18px;
   font-weight: bold;
@@ -1436,7 +1459,7 @@ export default {
   background-color: #d9e7f0;
 }
 
-/* ---- 图表视图：18 + 40 + 76 + 22 = 156 ---- */
+/* ---- 图表视图 ---- */
 .profit-empty, .profit-data {
   width: 290px;
   flex-direction: column;
@@ -1564,7 +1587,7 @@ export default {
 
 .profit-pages {
   width: 290px;
-  height: 22px;
+  height: 44px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -1578,9 +1601,9 @@ export default {
 
 .page-action {
   color: #176faf;
-  width: 60px;
-  height: 22px;
-  line-height: 22px;
+  width: 80px;
+  height: 44px;
+  line-height: 44px;
 }
 
 .page-disabled {
@@ -1764,12 +1787,6 @@ export default {
   padding-top: 64px;
   flex-direction: column;
   align-items: center;
-}
-
-/* 滚动到底时，最后一行与悬浮栏之间保留 10px。 */
-.tabs-clearance {
-  height: 72px;
-  flex-shrink: 0;
 }
 
 .tabs {

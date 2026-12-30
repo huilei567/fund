@@ -7,7 +7,7 @@
     <text class="name">{{name}}</text>
     <text class="sub">{{subText}}</text>
 
-    <div class="content" if="{{hasFund}}">
+    <scroll class="content" scroll-y="true" if="{{hasFund}}">
       <div class="section" if="{{quote}}">
         <text class="section-title">{{quote.title}}</text>
         <text class="value">{{quote.valueText}}</text>
@@ -25,7 +25,7 @@
         <text class="section-meta">{{nav.metaText}}</text>
         <text class="section-status" if="{{nav.statusText}}">{{nav.statusText}}</text>
       </div>
-    </div>
+    </scroll>
 
     <div class="empty" if="{{!hasFund}}">
       <text class="empty-text">{{emptyText}}</text>
@@ -153,9 +153,9 @@ export default {
 }
 
 .back {
-  width: 312px;
-  height: 32px;
-  margin-top: 28px;
+  width: 288px;
+  height: 44px;
+  margin-top: 20px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
@@ -193,12 +193,14 @@ export default {
 
 .content {
   width: 312px;
+  height: 234px;
   margin-top: 6px;
   flex-direction: column;
 }
 
 .section {
   width: 312px;
+  flex-shrink: 0;
   flex-direction: column;
 }
 
@@ -296,8 +298,8 @@ export default {
 }
 
 .profit-link {
-  width: 312px;
-  height: 40px;
+  width: 280px;
+  height: 44px;
   margin-top: 8px;
   line-height: 42px;
   border-radius: 21px;

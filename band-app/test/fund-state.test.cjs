@@ -356,6 +356,7 @@ test("日历盈亏用浅红绿底，选中后使用实色底白字", () => {
   const { calendar } = sanitizeFundSnapshot(profitSnapshotV4()).profit;
   const view = createCalendarView(calendar, "day", "2026-12", "2026-12-05", "2026-12-03", CALENDAR_ITEMS);
   const cell = key => view.cells.find(item => item.key === key);
+  assert.ok(cell("2026-12-03").height >= 40);
   assert.equal(cell("2026-12-03").bg, "#198052");
   assert.equal(cell("2026-12-03").valueColor, "#ffffff");
   assert.equal(cell("2026-12-04").bg, "#f2e5e4");
