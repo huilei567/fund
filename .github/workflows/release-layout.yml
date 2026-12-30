@@ -1,0 +1,45 @@
+name: Update v1.0.18 release downloads
+on:
+  push:
+    branches: [release-layout-v1.0.18]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    if: github.repository == 'huilei567/fund'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Rename the two verified assets and simplify release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=repos/huilei567/fund/releases
+          gh api "$api/tags/v1.0.18" > release.json
+          id=$(jq -er 'select(.tag_name=="v1.0.18" and .draft==false and (.assets|length)==2) | .id' release.json)
+          apk=$(jq -er '.assets[] | select(.digest=="sha256:015fadd7a0da4902b95bf2e78a8d4b5fafb3d7c9fcf406188aaab2b6b1bc0ff3" and (.name=="-1.0.18.apk" or .name=="fund-android-1.0.18.apk")) | .id' release.json)
+          rpk=$(jq -er '.assets[] | select(.digest=="sha256:05a77299b3d7570f30931d200d9942609d282e9c6db3368bfd94f649be155b75" and (.name=="-.-1.0.18.rpk" or .name=="fund-band-1.0.18.rpk")) | .id' release.json)
+          cat > notes.md <<'EOF'
+          | Android 手机 | 小米手环 10 Pro |
+          | --- | --- |
+          | [下载手机版 APK](https://github.com/huilei567/fund/releases/download/v1.0.18/fund-android-1.0.18.apk) | [下载手环版 RPK](https://github.com/huilei567/fund/releases/download/v1.0.18/fund-band-1.0.18.rpk) |
+
+          在手机上安装 APK，通过 AstroBox 将 RPK 安装到手环。两端通过小米运动健康同步数据。
+
+          ### 本次更新
+
+          - 优化手环收益日历翻页，放大日期和翻页按钮的点按区域。
+          - 调整底栏布局，避免遮挡收益明细。基金详情支持上下滚动。
+
+          [查看产品截图](https://github.com/huilei567/fund/blob/9a8be5344dad6472037a37434fe45c854940a474/README.md#产品截图) · [完整更新记录](https://github.com/huilei567/fund/compare/v1.0.17...v1.0.18)
+          EOF
+          gh api -X PATCH "$api/assets/$apk" -f name=fund-android-1.0.18.apk --jq .name
+          gh api -X PATCH "$api/assets/$rpk" -f name=fund-band-1.0.18.rpk --jq .name
+          gh api -X PATCH "$api/$id" -f body="$(cat notes.md)" --jq .html_url
+          gh api "$api/$id" > updated.json
+          jq -e --arg body "$(cat notes.md)" '.body==$body and ([.assets[].name]|sort)==["fund-android-1.0.18.apk","fund-band-1.0.18.rpk"]' updated.json
+
