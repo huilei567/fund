@@ -104,8 +104,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          apk="FundBand-Android-$version.apk"
-          rpk="FundBand-Vela-$version.rpk"
+          apk="fund-android-$version.apk"
+          rpk="fund-band-$version.rpk"
           mv "dist/基金看板-$version.apk" "dist/$apk"
           mv "dist/基金看板-手环-$version.rpk" "dist/$rpk"
           test -s "dist/$apk" && test -s "dist/$rpk" || exit 1
